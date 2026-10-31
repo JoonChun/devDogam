@@ -207,3 +207,22 @@ describe("eventStore — stale 도제 lazy cleanup (BACKLOG-J)", () => {
     vi.useRealTimers();
   });
 });
+
+describe("eventStore — 기본 서브에이전트 별칭", () => {
+  it("Plan 에이전트가 시작하면 정도전이 점등되고, 끝나면 소등됨", () => {
+    const { addEvent } = useEventStore.getState();
+
+    addEvent(makeEvent("agent_start", "Plan"));
+    expect(useEventStore.getState().activeManagers.has("planner-dojeon")).toBe(true);
+    expect(useEventStore.getState().events.at(-1)?.agentName).toBe("planner-dojeon");
+
+    addEvent(makeEvent("agent_end", "Plan"));
+    expect(useEventStore.getState().activeManagers.has("planner-dojeon")).toBe(false);
+  });
+
+  it("Explore 에이전트는 도제(제자)로 점등됨", () => {
+    const { addEvent } = useEventStore.getState();
+    addEvent(makeEvent("agent_start", "Explore"));
+    expect(useEventStore.getState().activeDojes.has("research-jeja")).toBe(true);
+  });
+});

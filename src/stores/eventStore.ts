@@ -1,7 +1,7 @@
 // ── eventStore.ts — Zustand 이벤트 저장소 (PHASE-1-SPEC.md §4, M2.1) ─────────
 
 import { create } from "zustand";
-import { CHARACTERS } from "@/lib/characters";
+import { CHARACTERS, resolveAgentName } from "@/lib/characters";
 import type { AgentEvent, TaskBundle } from "@/types/events";
 
 // ── 상태 타입 ────────────────────────────────────────────────────────────────
@@ -55,8 +55,10 @@ export const useEventStore = create<EventStoreState & EventStoreActions>(
     dojeLastSeen: new Map<string, number>(),
 
     // ── addEvent ──────────────────────────────────────────────────────────────
-    addEvent(event: AgentEvent) {
+    addEvent(rawEvent: AgentEvent) {
       const state = get();
+      // 기본 서브에이전트 이름(Plan·Explore 등)을 캐릭터 이름으로 정규화
+      const event = { ...rawEvent, agentName: resolveAgentName(rawEvent.agentName) };
 
       // 1) events 배열 업데이트 (최대 200개)
       let nextEvents = [...state.events, event];

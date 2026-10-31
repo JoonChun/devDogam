@@ -38,3 +38,24 @@ describe("characters — king 메타 회귀", () => {
     expect(DOJES).toHaveLength(12);
   });
 });
+
+// ── 기본 서브에이전트 별칭 ─────────────────────────────────────────────────────
+import { AGENT_ALIASES, resolveAgentName } from "./characters";
+
+describe("characters — 기본 서브에이전트 별칭", () => {
+  it("모든 별칭이 실제 캐릭터를 가리킴", () => {
+    for (const target of Object.values(AGENT_ALIASES)) {
+      expect(CHARACTERS[target]).toBeDefined();
+    }
+  });
+
+  it("Plan → 정도전, Explore → 제자", () => {
+    expect(resolveAgentName("Plan")).toBe("planner-dojeon");
+    expect(resolveAgentName("Explore")).toBe("research-jeja");
+  });
+
+  it("기존 캐릭터 이름·모르는 이름은 그대로", () => {
+    expect(resolveAgentName("reviewer-sunsin")).toBe("reviewer-sunsin");
+    expect(resolveAgentName("some-custom-agent")).toBe("some-custom-agent");
+  });
+});
