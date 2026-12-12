@@ -1,0 +1,14 @@
+# ── 비밀·로컬 산출물 ──
+# 모노레포(vibe_coding_practive) 분리 시 루트 .gitignore 에서 옮겨 온 보호 규칙.
+# 이 저장소에 자체 규칙이 없어도 비밀 파일이 커밋되지 않도록 막는다.
+**/.env
+**/.env.local
+**/.env.*.local
+**/.env.js
+**/*.tsbuildinfo
+**/.vercel/
+**/node_modules/
+**/.DS_Store
+**/.next/
+**/out/
+**/build/
