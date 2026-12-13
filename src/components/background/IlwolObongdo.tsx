@@ -36,8 +36,8 @@ export default function IlwolObongdo() {
         {/* 우 기둥 받침 — v5: y=430~452 */}
         <rect x="950" y="430" width="50" height="22" fill="#5C3A21" />
 
-        {/* ── Step 1: 후벽 단색 #4A2C2A (x=50~950, y=0~450) — 하늘 그라디언트 제거 ── */}
-        <rect x="50" y="0" width="900" height="450" fill="#4A2C2A" />
+        {/* ── Step 1: 후벽 한지 #efe4c8 (x=50~950, y=0~450) — 관문 1 (a) 한지 톤 ── */}
+        <rect x="50" y="0" width="900" height="450" fill="#efe4c8" />
 
         {/* ── Step 2: 일월오봉도 사각 병풍 (x=400~600, y=140~260) ── */}
         {/* 병풍 외곽 프레임 */}
@@ -114,15 +114,15 @@ export default function IlwolObongdo() {
         <rect x="335" y="450" width="330" height="2" fill="#1A1410" />
 
         {/* ── Step 3: 마룻바닥 25% (y=450~600) ── */}
-        {/* 마루 경계선 — y=450~452 */}
-        <rect x="0" y="450" width="1000" height="2" fill="#1A1410" />
-        {/* 마룻바닥 기본 — y=452~600 */}
-        <rect x="0" y="452" width="1000" height="148" fill="#5C3A21" />
+        {/* 마루 경계선 — y=450~452 (한지 그림자 톤) */}
+        <rect x="0" y="450" width="1000" height="2" fill="#b8a47c" />
+        {/* 마룻바닥 기본 — y=452~600 (한지 짙은 톤 #e8d9b5) */}
+        <rect x="0" y="452" width="1000" height="148" fill="#e8d9b5" />
         {/* 마룻결 가로선 4개 */}
-        <line x1="0" y1="475" x2="1000" y2="475" stroke="#3D2615" strokeWidth="2" />
-        <line x1="0" y1="520" x2="1000" y2="520" stroke="#3D2615" strokeWidth="2" />
-        <line x1="0" y1="560" x2="1000" y2="560" stroke="#3D2615" strokeWidth="2" />
-        <line x1="0" y1="590" x2="1000" y2="590" stroke="#3D2615" strokeWidth="2" />
+        <line x1="0" y1="475" x2="1000" y2="475" stroke="#d6c49c" strokeWidth="2" />
+        <line x1="0" y1="520" x2="1000" y2="520" stroke="#d6c49c" strokeWidth="2" />
+        <line x1="0" y1="560" x2="1000" y2="560" stroke="#d6c49c" strokeWidth="2" />
+        <line x1="0" y1="590" x2="1000" y2="590" stroke="#d6c49c" strokeWidth="2" />
       </svg>
     </div>
   );

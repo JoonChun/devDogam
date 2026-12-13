@@ -39,7 +39,7 @@ export default function DojeCharacter({
       {/* 이름 라벨 */}
       <span
         className="text-xs whitespace-nowrap"
-        style={{ color: "#F4ECD8", fontFamily: "var(--font-serif)" }}
+        style={{ color: "var(--color-ink)", fontFamily: "var(--font-serif)", textShadow: "0 0 3px #efe4c8, 0 0 1px #efe4c8" }}
       >
         {character.displayName}
       </span>

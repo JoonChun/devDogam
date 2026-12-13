@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { KING_LABEL_H, LABEL_H, MANAGER_SLOTS, carpetTarget, managerZ, type Slot } from "./layout";
+import {
+  DOJE_H, DOJE_W, KING_LABEL_H, LABEL_H, MANAGER_SLOTS, REPORT_BUBBLE,
+  carpetTarget, dojeCluster, managerZ, reportBubbleRect, type Slot,
+} from "./layout";
 
 interface Rect { x0: number; x1: number; y0: number; y1: number }
 const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -79,4 +82,81 @@ describe("managerZ", () => {
     expect(KING_Z).toBeGreaterThan(managerZ(front, "idle"));
     expect(managerZ(front, "idle")).toBeGreaterThan(managerZ(back, "idle"));
   });
+});
+
+// ── Task 10b: 도제 클러스터·국궁 말풍선 위치 ──────────────────────────────────
+const SECTIONS = [{ w: 1280, h: 640 }, { w: 1280, h: 632 }, { w: 1366, h: 600 }];
+const managerRect = (o: Slot, section: { w: number; h: number }): Rect => {
+  const ox = o.left * section.w, oy = o.top * section.h;
+  return { x0: ox - box.w / 2, x1: ox + box.w / 2, y0: oy - box.h, y1: oy + LABEL_H };
+};
+const kingRect = (section: { w: number; h: number }): Rect => ({
+  x0: section.w / 2 - 40, x1: section.w / 2 + 40, y0: 0.45 * section.h - 80 - KING_LABEL_H, y1: 0.45 * section.h,
+});
+const bowerRect = (s: Slot, section: { w: number; h: number }): Rect => {
+  const { dx, dy } = carpetTarget(s, box, section);
+  const fx = s.left * section.w + dx, fy = s.top * section.h + dy;
+  return { x0: fx - box.w / 2, x1: fx + box.w / 2, y0: fy - box.h, y1: fy + LABEL_H };
+};
+/** 도제 i 의 섹션 좌표 사각형(발끝 기준 오프셋을 더함) */
+const dojeRects = (s: Slot, count: number, section: { w: number; h: number }): Rect[] => {
+  const fx = s.left * section.w, fy = s.top * section.h;
+  return dojeCluster(s, count, box).map((d) => ({
+    x0: fx + d.cx - DOJE_W / 2, x1: fx + d.cx + DOJE_W / 2, y0: fy + d.top, y1: fy + d.top + DOJE_H,
+  }));
+};
+
+describe("dojeCluster", () => {
+  it("앞줄은 박스 옆(화면 중앙 쪽), 뒷줄은 이름 라벨 아래", () => {
+    const front = dojeCluster(slot("ideator-yagyong"), 2, box);
+    expect(front.every((d) => d.top + DOJE_H === 0)).toBe(true); // 발끝선에 바닥을 맞춘다
+    expect(front.every((d) => d.cx - DOJE_W / 2 >= box.w / 2)).toBe(true); // left 매니저 → 오른쪽 옆
+    const frontR = dojeCluster(slot("implementer-yeongsil"), 2, box);
+    expect(frontR.every((d) => d.cx + DOJE_W / 2 <= -box.w / 2)).toBe(true); // right 매니저 → 왼쪽 옆
+    const back = dojeCluster(slot("planner-dojeon"), 3, box);
+    expect(back.every((d) => d.top >= LABEL_H - 8)).toBe(true);
+    expect(back.map((d) => d.cx)).toEqual([-48, 0, 48]);
+  });
+
+  for (const section of SECTIONS) {
+    it(`${section.w}×${section.h}: 도제 4명까지 섹션 안, 임금·국궁 자리·다른 매니저와 겹치지 않음`, () => {
+      for (const s of MANAGER_SLOTS) {
+        for (const r of dojeRects(s, 4, section)) {
+          expect(r.x0 >= 0 && r.x1 <= section.w && r.y0 >= 0 && r.y1 <= section.h).toBe(true);
+          expect(overlaps(r, kingRect(section))).toBe(false);
+          for (const o of MANAGER_SLOTS) {
+            expect(overlaps(r, bowerRect(o, section))).toBe(false);
+            if (o.name !== s.name) expect(overlaps(r, managerRect(o, section))).toBe(false);
+          }
+          // 자기 박스·라벨과는 앞줄(옆 배치)일 때 겹치지 않는다
+          if (s.top >= 0.8) expect(overlaps(r, managerRect(s, section))).toBe(false);
+        }
+      }
+    });
+  }
+});
+
+describe("reportBubbleRect", () => {
+  it("left 매니저는 박스 왼쪽, right 매니저는 박스 오른쪽(임금 열 반대쪽)", () => {
+    const l = reportBubbleRect(slot("planner-dojeon"), box);
+    expect(l.x1).toBe(-box.w / 2 - REPORT_BUBBLE.gap);
+    const r = reportBubbleRect(slot("reviewer-sunsin"), box);
+    expect(r.x0).toBe(box.w / 2 + REPORT_BUBBLE.gap);
+  });
+
+  for (const section of SECTIONS) {
+    it(`${section.w}×${section.h}: 국궁 멈춤 말풍선이 임금·제자리 3명과 겹치지 않음`, () => {
+      for (const s of MANAGER_SLOTS) {
+        const { dx, dy } = carpetTarget(s, box, section);
+        const fx = s.left * section.w + dx, fy = s.top * section.h + dy;
+        const b = reportBubbleRect(s, box);
+        const rect = { x0: fx + b.x0, x1: fx + b.x1, y0: fy + b.y0, y1: fy + b.y1 };
+        expect(overlaps(rect, kingRect(section))).toBe(false);
+        for (const o of MANAGER_SLOTS.filter((o) => o.name !== s.name)) {
+          expect(overlaps(rect, managerRect(o, section))).toBe(false);
+        }
+        expect(rect.x0 >= 0 && rect.x1 <= section.w && rect.y0 >= 0).toBe(true);
+      }
+    });
+  }
 });

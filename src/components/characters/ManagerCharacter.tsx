@@ -2,7 +2,7 @@ import React from "react";
 import { AnimatePresence, motion, type TargetAndTransition } from "framer-motion";
 import { CHARACTERS } from "@/lib/characters";
 import { DISPLAY_BOX, REPORT_MS, CARPET_IN_MS, CARPET_OUT_MS } from "@/lib/rig/constants";
-import { LABEL_H, carpetTarget, type Slot } from "@/lib/rig/layout";
+import { LABEL_H, REPORT_BUBBLE, carpetTarget, dojeCluster, type Slot } from "@/lib/rig/layout";
 import type { ManagerState } from "@/lib/rig/types";
 import RiggedCharacter from "./RiggedCharacter";
 import DojeCharacter from "./DojeCharacter";
@@ -19,18 +19,6 @@ interface Props {
   message?: string;
   /** 어전 섹션 크기(px) — 카펫 이동량 계산용 */
   section: { w: number; h: number };
-}
-
-/** 부채꼴 X 오프셋 계산 — n명 균등 배치 */
-function getDojeOffsets(count: number): number[] {
-  if (count === 0) return [];
-  if (count === 1) return [0];
-  if (count === 2) return [-36, 36];
-  if (count === 3) return [-48, 0, 48];
-  // n >= 4: 균등
-  const span = 96;
-  const step = span / (count - 1);
-  return Array.from({ length: count }, (_, i) => -span / 2 + step * i);
 }
 
 const box = DISPLAY_BOX;
@@ -60,24 +48,16 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
   const { side } = slot;
   const report = state.body === "report";
   const { dx, dy } = carpetTarget(slot, box, section);
-  const offsets = getDojeOffsets(dojes.length);
-  // report 는 매번 since 가 바뀐다 → 다시 마운트해 CSS·framer 타임라인을 처음부터 재생
+  const cluster = dojeCluster(slot, dojes.length, box);
+  // report 는 매번 since 가 바뀐다 → 안쪽 이동 div·RiggedCharacter·국궁 말풍선만 다시 마운트해
+  // CSS·framer 타임라인을 처음부터 재생한다. 도제 클러스터·평소 말풍선은 그대로 둔다.
   const replayKey = report ? `report-${state.since}` : "rest";
 
   return (
-    <motion.div
-      key={replayKey}
-      className="relative flex flex-col items-center"
-      style={{ width: box.w, height: box.h }}
-      initial={{ x: 0, y: 0 }}
-      animate={moveTarget(state, dx, dy)}
-    >
-      {/* 말풍선 — 머리 위 absolute. report 중에는 국궁 멈춤 구간에만 보인다 */}
-      {message && (
+    <div className="relative" style={{ width: box.w, height: box.h }}>
+      {/* 평소 말풍선 — 머리 위 absolute(제자리) */}
+      {message && !report && (
         <div
-          className={styles.bubble}
-          data-phase={report ? "report" : undefined}
-          data-animate={state.animate}
           style={{
             position: "absolute",
             bottom: "calc(100% + 8px)",
@@ -91,85 +71,117 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
         </div>
       )}
 
-      {/* 캐릭터 박스 128×128 + 발밑 접지 타원 2개 */}
-      <div
-        className="relative"
-        style={{ width: box.w, height: box.h }}
-        aria-label={`${character.displayName} ${busy > 0 ? "활성" : "대기"}`}
+      {/* 카펫 이동(x/y)만 맡는 안쪽 div. 몸 동작은 RiggedCharacter 의 CSS 몫 */}
+      <motion.div
+        key={replayKey}
+        style={{ position: "absolute", inset: 0, zIndex: 10 }}
+        initial={{ x: 0, y: 0 }}
+        animate={moveTarget(state, dx, dy)}
       >
+        {/* 국궁 말풍선 — 박스 옆, 임금 열 반대쪽. 멈춤 구간(+1100~1500ms)에만 보인다 */}
+        {message && report && (
+          <div
+            className={styles.bubble}
+            data-phase="report"
+            data-animate={state.animate}
+            style={{
+              position: "absolute",
+              bottom: box.h - REPORT_BUBBLE.drop,
+              ...(side === "left"
+                ? { right: `calc(100% + ${REPORT_BUBBLE.gap}px)` }
+                : { left: `calc(100% + ${REPORT_BUBBLE.gap}px)` }),
+              width: "max-content",
+              maxWidth: REPORT_BUBBLE.w,
+              zIndex: 30,
+            }}
+          >
+            <ChatBubble agentName={slot.name} message={message} side={side === "left" ? "right" : "left"} />
+          </div>
+        )}
+
+        {/* 캐릭터 박스 128×128 + 발밑 접지 타원 2개 */}
         <div
-          aria-hidden="true"
-          style={{
-            position: "absolute",
-            left: "50%",
-            bottom: -ELLIPSE_H / 2,
-            width: ELLIPSE_W,
-            height: ELLIPSE_H,
-            transform: "translateX(-50%)",
-            borderRadius: "50%",
-            backgroundColor: "#1d1611",
-            opacity: 0.12,
-            zIndex: 0,
-          }}
-        />
-        <div
-          aria-hidden="true"
-          data-testid="busy-ellipse"
-          style={{
-            position: "absolute",
-            left: "50%",
-            bottom: -ELLIPSE_H / 2,
-            width: ELLIPSE_W,
-            height: ELLIPSE_H,
-            transform: "translateX(-50%)",
-            borderRadius: "50%",
-            backgroundColor: character.hex,
-            opacity: busy > 0 ? 0.35 : 0,
-            transition: "opacity .6s",
-            zIndex: 1,
-          }}
-        />
-        <div style={{ position: "relative", zIndex: 2 }}>
-          <RiggedCharacter key={replayKey} name={slot.name} state={state} />
+          className="relative"
+          style={{ width: box.w, height: box.h }}
+          aria-label={`${character.displayName} ${busy > 0 ? "활성" : "대기"}`}
+        >
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              left: "50%",
+              bottom: -ELLIPSE_H / 2,
+              width: ELLIPSE_W,
+              height: ELLIPSE_H,
+              transform: "translateX(-50%)",
+              borderRadius: "50%",
+              backgroundColor: "#1d1611",
+              opacity: 0.12,
+              zIndex: 0,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            data-testid="busy-ellipse"
+            style={{
+              position: "absolute",
+              left: "50%",
+              bottom: -ELLIPSE_H / 2,
+              width: ELLIPSE_W,
+              height: ELLIPSE_H,
+              transform: "translateX(-50%)",
+              borderRadius: "50%",
+              backgroundColor: character.hex,
+              opacity: busy > 0 ? 0.35 : 0,
+              transition: "opacity .6s",
+              zIndex: 1,
+            }}
+          />
+          <div style={{ position: "relative", zIndex: 2 }}>
+            <RiggedCharacter key={replayKey} name={slot.name} state={state} />
+          </div>
         </div>
-      </div>
 
-      {/* 이름 라벨 — 박스 아래 absolute(래퍼 높이 = 박스 128px) */}
-      <span
-        className="text-sm whitespace-nowrap"
-        style={{
-          position: "absolute",
-          top: "100%",
-          left: "50%",
-          transform: "translateX(-50%)",
-          height: LABEL_H,
-          lineHeight: `${LABEL_H}px`,
-          color: "#F4ECD8",
-          fontFamily: "var(--font-serif)",
-          zIndex: 6,
-        }}
-      >
-        {character.emoji} {character.displayName}
-      </span>
+        {/* 이름 라벨 — 박스 아래 absolute(래퍼 높이 = 박스 128px) */}
+        <span
+          className="text-sm whitespace-nowrap"
+          style={{
+            position: "absolute",
+            top: "100%",
+            left: "50%",
+            transform: "translateX(-50%)",
+            height: LABEL_H,
+            lineHeight: `${LABEL_H}px`,
+            color: "var(--color-ink)",
+            fontFamily: "var(--font-serif)",
+            // 한지 후광 — 붉은 카펫·계단 위(국궁 중)에서도 먹 글씨가 읽히게
+            textShadow: "0 0 3px #efe4c8, 0 0 2px #efe4c8, 0 0 1px #efe4c8",
+          }}
+        >
+          {character.emoji} {character.displayName}
+        </span>
+      </motion.div>
 
-      {/* 도제 클러스터 — 이름 라벨 바로 아래. AnimatePresence 로 등장·퇴장 motion */}
+      {/* 도제 클러스터 — 제자리에 남는다. 뒷줄은 라벨 아래, 앞줄은 박스 옆(화면 중앙 쪽) */}
       <AnimatePresence>
         {dojes.map((dojeKey, idx) => (
-          <motion.div
+          <div
             key={dojeKey}
             className="absolute"
             style={{
-              top: `calc(100% + ${LABEL_H - 8}px)`,
-              left: "50%",
-              transform: `translateX(calc(-50% + ${offsets[idx]}px))`,
+              top: `calc(100% + ${cluster[idx].top}px)`,
+              left: `calc(50% + ${cluster[idx].cx}px)`,
+              transform: "translateX(-50%)",
+              // 박스(128) 밖으로 나가는 absolute 라 폭을 내용에 맞춘다(안 그러면 img max-width 로 줄어든다)
+              width: "max-content",
               zIndex: 5,
             }}
             aria-label={`${CHARACTERS[dojeKey]?.displayName ?? dojeKey} 도제`}
           >
             <DojeCharacter agentName={dojeKey} side={side} />
-          </motion.div>
+          </div>
         ))}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }
