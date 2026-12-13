@@ -2,7 +2,7 @@ import React from "react";
 import { AnimatePresence, motion, type TargetAndTransition } from "framer-motion";
 import { CHARACTERS } from "@/lib/characters";
 import { DISPLAY_BOX, REPORT_MS, CARPET_IN_MS, CARPET_OUT_MS } from "@/lib/rig/constants";
-import { LABEL_H, REPORT_BUBBLE, carpetTarget, dojeCluster, type Slot } from "@/lib/rig/layout";
+import { LABEL_H, LABEL_PILL_BG, REPORT_BUBBLE, carpetTarget, dojeCluster, reportBubbleRect, type Slot } from "@/lib/rig/layout";
 import type { ManagerState } from "@/lib/rig/types";
 import RiggedCharacter from "./RiggedCharacter";
 import DojeCharacter from "./DojeCharacter";
@@ -49,6 +49,7 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
   const report = state.body === "report";
   const { dx, dy } = carpetTarget(slot, box, section);
   const cluster = dojeCluster(slot, dojes.length, box);
+  const bubble = reportBubbleRect(slot, box, section);
   // report 는 매번 since 가 바뀐다 → 안쪽 이동 div·RiggedCharacter·국궁 말풍선만 다시 마운트해
   // CSS·framer 타임라인을 처음부터 재생한다. 도제 클러스터·평소 말풍선은 그대로 둔다.
   const replayKey = report ? `report-${state.since}` : "rest";
@@ -78,7 +79,7 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
         initial={{ x: 0, y: 0 }}
         animate={moveTarget(state, dx, dy)}
       >
-        {/* 국궁 말풍선 — 박스 옆, 임금 열 반대쪽. 멈춤 구간(+1100~1500ms)에만 보인다 */}
+        {/* 국궁 말풍선 — 임금 열 반대쪽(단상 막대 밖). 멈춤 구간(+1100~1500ms)에만 보인다 */}
         {message && report && (
           <div
             className={styles.bubble}
@@ -86,10 +87,9 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
             data-animate={state.animate}
             style={{
               position: "absolute",
-              bottom: box.h - REPORT_BUBBLE.drop,
-              ...(side === "left"
-                ? { right: `calc(100% + ${REPORT_BUBBLE.gap}px)` }
-                : { left: `calc(100% + ${REPORT_BUBBLE.gap}px)` }),
+              // reportBubbleRect: 임금 열 반대쪽, 박스·단상 막대를 비키고 뒷줄 머리보다 위
+              top: bubble.y0 + box.h,
+              ...(side === "left" ? { right: box.w / 2 - bubble.x1 } : { left: bubble.x0 + box.w / 2 }),
               width: "max-content",
               maxWidth: REPORT_BUBBLE.w,
               zIndex: 30,
@@ -152,17 +152,19 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
             transform: "translateX(-50%)",
             height: LABEL_H,
             lineHeight: `${LABEL_H}px`,
+            padding: "0 6px",
+            borderRadius: 6,
+            // 반투명 한지 알약 — 붉은 카펫(국궁 중)·벽 어디서나 먹 글씨 대비 ≥ 4.5 (layout.test)
+            backgroundColor: LABEL_PILL_BG,
             color: "var(--color-ink)",
             fontFamily: "var(--font-serif)",
-            // 한지 후광 — 붉은 카펫·계단 위(국궁 중)에서도 먹 글씨가 읽히게
-            textShadow: "0 0 3px #efe4c8, 0 0 2px #efe4c8, 0 0 1px #efe4c8",
           }}
         >
           {character.emoji} {character.displayName}
         </span>
       </motion.div>
 
-      {/* 도제 클러스터 — 제자리에 남는다. 뒷줄은 라벨 아래, 앞줄은 박스 옆(화면 중앙 쪽) */}
+      {/* 도제 클러스터 — 제자리에 남는다. 뒷줄은 라벨 아래 한 줄, 앞줄은 박스 옆 열(dojeCluster) */}
       <AnimatePresence>
         {dojes.map((dojeKey, idx) => (
           <div

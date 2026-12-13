@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { CHARACTERS } from "@/lib/characters";
 import {
-  DOJE_H, DOJE_W, KING_LABEL_H, LABEL_H, MANAGER_SLOTS, REPORT_BUBBLE,
-  carpetTarget, dojeCluster, managerZ, reportBubbleRect, type Slot,
+  DOJE_H, DOJE_W, KING_LABEL_H, LABEL_H, LABEL_PILL, MANAGER_SLOTS,
+  carpetTarget, dojeCluster, kingDaisRect, managerZ, reportBubbleRect, type Slot,
 } from "./layout";
 
 interface Rect { x0: number; x1: number; y0: number; y1: number }
@@ -84,79 +85,130 @@ describe("managerZ", () => {
   });
 });
 
-// ── Task 10b: 도제 클러스터·국궁 말풍선 위치 ──────────────────────────────────
+// ── Task 10b: 도제 클러스터·국궁 말풍선·라벨 알약 ───────────────────────────────
 const SECTIONS = [{ w: 1280, h: 640 }, { w: 1280, h: 632 }, { w: 1366, h: 600 }];
-const managerRect = (o: Slot, section: { w: number; h: number }): Rect => {
+type Sec = { w: number; h: number };
+const managerRect = (o: Slot, section: Sec): Rect => {
   const ox = o.left * section.w, oy = o.top * section.h;
   return { x0: ox - box.w / 2, x1: ox + box.w / 2, y0: oy - box.h, y1: oy + LABEL_H };
 };
-const kingRect = (section: { w: number; h: number }): Rect => ({
+const kingRect = (section: Sec): Rect => ({
   x0: section.w / 2 - 40, x1: section.w / 2 + 40, y0: 0.45 * section.h - 80 - KING_LABEL_H, y1: 0.45 * section.h,
 });
-const bowerRect = (s: Slot, section: { w: number; h: number }): Rect => {
+const bowerRect = (s: Slot, section: Sec): Rect => {
   const { dx, dy } = carpetTarget(s, box, section);
   const fx = s.left * section.w + dx, fy = s.top * section.h + dy;
   return { x0: fx - box.w / 2, x1: fx + box.w / 2, y0: fy - box.h, y1: fy + LABEL_H };
 };
 /** 도제 i 의 섹션 좌표 사각형(발끝 기준 오프셋을 더함) */
-const dojeRects = (s: Slot, count: number, section: { w: number; h: number }): Rect[] => {
+const dojeRects = (s: Slot, count: number, section: Sec): Rect[] => {
   const fx = s.left * section.w, fy = s.top * section.h;
   return dojeCluster(s, count, box).map((d) => ({
     x0: fx + d.cx - DOJE_W / 2, x1: fx + d.cx + DOJE_W / 2, y0: fy + d.top, y1: fy + d.top + DOJE_H,
   }));
 };
+/** CHARACTERS 의 parent 로 센 매니저별 최대 도제 수 */
+const maxDojes = (name: string) => Object.values(CHARACTERS).filter((c) => !c.manager && c.parent === name).length;
+const inside = (r: Rect, section: Sec) => r.x0 >= 0 && r.x1 <= section.w && r.y0 >= 0 && r.y1 <= section.h;
 
 describe("dojeCluster", () => {
-  it("앞줄은 박스 옆(화면 중앙 쪽), 뒷줄은 이름 라벨 아래", () => {
-    const front = dojeCluster(slot("ideator-yagyong"), 2, box);
-    expect(front.every((d) => d.top + DOJE_H === 0)).toBe(true); // 발끝선에 바닥을 맞춘다
-    expect(front.every((d) => d.cx - DOJE_W / 2 >= box.w / 2)).toBe(true); // left 매니저 → 오른쪽 옆
-    const frontR = dojeCluster(slot("implementer-yeongsil"), 2, box);
-    expect(frontR.every((d) => d.cx + DOJE_W / 2 <= -box.w / 2)).toBe(true); // right 매니저 → 왼쪽 옆
-    const back = dojeCluster(slot("planner-dojeon"), 3, box);
-    expect(back.every((d) => d.top >= LABEL_H - 8)).toBe(true);
-    expect(back.map((d) => d.cx)).toEqual([-48, 0, 48]);
+  it("최대 도제 수는 CHARACTERS 기준 정도전 3·장영실 4·이순신 3·정약용 2", () => {
+    expect(MANAGER_SLOTS.map((s) => maxDojes(s.name))).toEqual([3, 2, 4, 3]);
+  });
+
+  it("앞줄은 박스 옆 열(0·1번 중앙 쪽, 2·3번 가장자리 쪽, 바닥=발끝선), 뒷줄은 라벨 아래 한 줄", () => {
+    const f = dojeCluster(slot("implementer-yeongsil"), 4, box);
+    expect(f[0].cx).toBeLessThan(-box.w / 2); // right 매니저 → 중앙 쪽 = 왼쪽
+    expect(f[1].cx).toBe(f[0].cx);
+    expect(f[2].cx).toBe(-f[0].cx);
+    expect([f[0].top + DOJE_H, f[2].top + DOJE_H]).toEqual([0, 0]);
+    expect(f[1].top).toBe(-2 * DOJE_H);
+    const b = dojeCluster(slot("planner-dojeon"), 3, box);
+    expect(b.every((d) => d.top >= LABEL_H)).toBe(true);
+    expect(b[1].cx - b[0].cx).toBe(DOJE_W);
+  });
+
+  it("DOJE_W 는 가장 긴 도제 라벨(도화서 화원 실측 61.7px)+알약 패딩 8 이상", () => {
+    expect(DOJE_W).toBeGreaterThanOrEqual(Math.ceil(61.7 + 8));
+    expect(DOJE_W).toBeGreaterThanOrEqual(66 + 8); // 리뷰 측정값 기준도 만족
   });
 
   for (const section of SECTIONS) {
-    it(`${section.w}×${section.h}: 도제 4명까지 섹션 안, 임금·국궁 자리·다른 매니저와 겹치지 않음`, () => {
-      for (const s of MANAGER_SLOTS) {
-        for (const r of dojeRects(s, 4, section)) {
-          expect(r.x0 >= 0 && r.x1 <= section.w && r.y0 >= 0 && r.y1 <= section.h).toBe(true);
+    it(`${section.w}×${section.h}: 최대 도제 수에서 클러스터끼리·매니저·임금·단상·국궁 자리와 겹치지 않고 섹션 안`, () => {
+      const all = MANAGER_SLOTS.map((s) => ({ s, rects: dojeRects(s, maxDojes(s.name), section) }));
+      for (const { s, rects } of all) {
+        for (const r of rects) {
+          expect(inside(r, section)).toBe(true);
           expect(overlaps(r, kingRect(section))).toBe(false);
+          expect(overlaps(r, kingDaisRect(section))).toBe(false);
           for (const o of MANAGER_SLOTS) {
             expect(overlaps(r, bowerRect(o, section))).toBe(false);
-            if (o.name !== s.name) expect(overlaps(r, managerRect(o, section))).toBe(false);
+            expect(overlaps(r, managerRect(o, section))).toBe(false); // 자기 박스·라벨 포함
           }
-          // 자기 박스·라벨과는 앞줄(옆 배치)일 때 겹치지 않는다
-          if (s.top >= 0.8) expect(overlaps(r, managerRect(s, section))).toBe(false);
+          for (const other of all.filter((a) => a.s.name !== s.name)) {
+            for (const q of other.rects) expect(overlaps(r, q)).toBe(false);
+          }
         }
+        // 같은 클러스터 안 도제끼리도 겹치지 않는다
+        rects.forEach((r, i) => rects.slice(i + 1).forEach((q) => expect(overlaps(r, q)).toBe(false)));
       }
     });
   }
 });
 
+describe("kingDaisRect", () => {
+  it("1280×632 에서 단상 막대 ≈ x 535~745 (slice 확대 1.28)", () => {
+    const d = kingDaisRect({ w: 1280, h: 632 });
+    expect(d.x0).toBeCloseTo(535.04);
+    expect(d.x1).toBeCloseTo(744.96);
+  });
+});
+
 describe("reportBubbleRect", () => {
-  it("left 매니저는 박스 왼쪽, right 매니저는 박스 오른쪽(임금 열 반대쪽)", () => {
-    const l = reportBubbleRect(slot("planner-dojeon"), box);
-    expect(l.x1).toBe(-box.w / 2 - REPORT_BUBBLE.gap);
-    const r = reportBubbleRect(slot("reviewer-sunsin"), box);
-    expect(r.x0).toBe(box.w / 2 + REPORT_BUBBLE.gap);
+  it("left 매니저는 국궁 자리 왼쪽, right 매니저는 오른쪽(임금 열 반대쪽)", () => {
+    const sec = { w: 1280, h: 632 };
+    expect(reportBubbleRect(slot("planner-dojeon"), box, sec).x1).toBeLessThan(-box.w / 2);
+    expect(reportBubbleRect(slot("reviewer-sunsin"), box, sec).x0).toBeGreaterThan(box.w / 2);
   });
 
   for (const section of SECTIONS) {
-    it(`${section.w}×${section.h}: 국궁 멈춤 말풍선이 임금·제자리 3명과 겹치지 않음`, () => {
+    it(`${section.w}×${section.h}: 국궁 말풍선이 임금·단상 막대·국궁 박스·제자리 3명과 겹치지 않음`, () => {
       for (const s of MANAGER_SLOTS) {
-        const { dx, dy } = carpetTarget(s, box, section);
-        const fx = s.left * section.w + dx, fy = s.top * section.h + dy;
-        const b = reportBubbleRect(s, box);
+        const fx = 0.5 * section.w, fy = 0.45 * section.h + 1.1 * box.h;
+        const b = reportBubbleRect(s, box, section);
         const rect = { x0: fx + b.x0, x1: fx + b.x1, y0: fy + b.y0, y1: fy + b.y1 };
         expect(overlaps(rect, kingRect(section))).toBe(false);
+        expect(overlaps(rect, kingDaisRect(section))).toBe(false);
+        expect(overlaps(rect, bowerRect(s, section))).toBe(false);
         for (const o of MANAGER_SLOTS.filter((o) => o.name !== s.name)) {
           expect(overlaps(rect, managerRect(o, section))).toBe(false);
         }
-        expect(rect.x0 >= 0 && rect.x1 <= section.w && rect.y0 >= 0).toBe(true);
+        expect(inside(rect, section)).toBe(true);
       }
     });
+
+    it(`${section.w}×${section.h}: 국궁 박스도 단상 막대와 겹치지 않음`, () => {
+      for (const s of MANAGER_SLOTS) expect(overlaps(bowerRect(s, section), kingDaisRect(section))).toBe(false);
+    });
   }
+});
+
+describe("LABEL_PILL", () => {
+  const lin = (c: number) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lum = ([r, g, b]: readonly number[]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const over = (bg: number[]) => LABEL_PILL.rgb.map((c, i) => LABEL_PILL.alpha * c + (1 - LABEL_PILL.alpha) * bg[i]);
+  const contrast = (a: readonly number[], b: readonly number[]) => {
+    const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (l1 + 0.05) / (l2 + 0.05);
+  };
+  const INK = hex("#2A1F14");
+  for (const [where, bg] of [["카펫", "#8B0000"], ["계단", "#7A0000"], ["후벽", "#efe4c8"], ["마루", "#e8d9b5"], ["기둥", "#A52A2A"], ["단상", "#2D2926"]] as const) {
+    it(`먹 라벨 대비 ≥ 4.5 — ${where}(${bg}) 위`, () => {
+      expect(contrast(INK, over(hex(bg)))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+  it("알약 없이 카펫 위 먹 글씨는 4.5 미만(알약이 필요한 이유)", () => {
+    expect(contrast(INK, hex("#8B0000"))).toBeLessThan(4.5);
+  });
 });

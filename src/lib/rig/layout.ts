@@ -42,28 +42,22 @@ export function managerZ(slot: Slot, body: BodyState): number {
 }
 
 // ── 도제 클러스터 (Task 10b) ──────────────────────────────────────────────────
-// 뒷줄은 이름 라벨 바로 아래에 부채꼴로, 앞줄은 아래 공간이 모자라므로(top 88%) 박스 옆
-// 화면 중앙 쪽에 발끝선을 맞춰 한 줄로 둔다. 좌표는 발끝(래퍼 아래 가운데) 기준 px.
+// 좌표는 발끝(래퍼 아래 가운데) 기준 px.
+// - 뒷줄(top 70%): 이름 라벨 아래 한 줄. 화면 중앙 쪽으로 BACK_ROW_SHIFT 만큼 밀어 앞줄 옆 열과
+//   떨어뜨린다(국궁 자리는 라벨 위쪽 높이라 y 로 겹치지 않는다).
+// - 앞줄(top 88%): 아래 공간이 모자라 박스 옆에 바닥을 발끝선에 맞춘 열로 쌓는다.
+//   0·1번은 화면 중앙 쪽 열(아래→위), 2·3번은 화면 가장자리 쪽 열(아래→위).
 
-/** 도제 한 명의 자리(아바타 40 + 라벨 폭 여유) */
-export const DOJE_W = 56;
+/** 도제 한 명의 폭 — 가장 긴 라벨 "도화서 화원" text-xs 실측 61.7px + 라벨 알약 좌우 패딩 8 + 여유 */
+export const DOJE_W = 74;
 /** 도제 한 명의 높이(아바타 40 + gap 4 + 라벨 줄, 실측 67px) */
 export const DOJE_H = 68;
-/** 앞줄 옆 배치 간격 */
-const DOJE_STEP = 56;
 /** 박스 옆 배치 때 박스와의 틈 */
 const DOJE_SIDE_GAP = 4;
-
-/** 뒷줄 부채꼴 X 오프셋 — n명 균등 배치 */
-function fanOffsets(count: number): number[] {
-  if (count === 0) return [];
-  if (count === 1) return [0];
-  if (count === 2) return [-36, 36];
-  if (count === 3) return [-48, 0, 48];
-  const span = 96;
-  const step = span / (count - 1);
-  return Array.from({ length: count }, (_, i) => -span / 2 + step * i);
-}
+/** 뒷줄 클러스터를 화면 중앙 쪽으로 미는 양 */
+const BACK_ROW_SHIFT = 24;
+/** 뒷줄 클러스터 위쪽 = 라벨 아래 + 틈 */
+const BACK_ROW_GAP = 2;
 
 export function isFrontRow(slot: Slot): boolean {
   return slot.top >= 0.8;
@@ -71,39 +65,74 @@ export function isFrontRow(slot: Slot): boolean {
 
 /** 도제 i 의 가운데 x 와 위쪽 y (발끝 기준 px) */
 export function dojeCluster(slot: Slot, count: number, box: { w: number; h: number }): { cx: number; top: number }[] {
+  const inward = slot.side === "left" ? 1 : -1; // 화면 중앙 쪽
   if (isFrontRow(slot)) {
-    const dir = slot.side === "left" ? 1 : -1; // 화면 중앙 쪽
+    const side = box.w / 2 + DOJE_SIDE_GAP + DOJE_W / 2;
     return Array.from({ length: count }, (_, i) => ({
-      cx: dir * (box.w / 2 + DOJE_SIDE_GAP + DOJE_W / 2 + i * DOJE_STEP),
-      top: -DOJE_H,
+      cx: (i < 2 ? inward : -inward) * side,
+      top: -DOJE_H * (1 + (i % 2)),
     }));
   }
-  return fanOffsets(count).map((cx) => ({ cx, top: LABEL_H - 8 }));
+  const start = (-(count - 1) * DOJE_W) / 2 + inward * BACK_ROW_SHIFT;
+  return Array.from({ length: count }, (_, i) => ({ cx: start + i * DOJE_W, top: LABEL_H + BACK_ROW_GAP }));
+}
+
+// ── 임금 단상 막대 (배경 SVG 의 옥좌 단상, Task 10b) ────────────────────────────
+// IlwolObongdo 는 viewBox 1000×600 을 preserveAspectRatio="xMidYMid slice" 로 그린다.
+// 단상(황금 테두리 포함) = SVG x 418~582, y 240~282.
+
+const SVG_VIEW = { w: 1000, h: 600 } as const;
+const DAIS_SVG = { x0: 418, x1: 582, y0: 240, y1: 282 } as const;
+
+/** 단상 막대의 섹션 좌표 사각형(px) */
+export function kingDaisRect(section: { w: number; h: number }): { x0: number; x1: number; y0: number; y1: number } {
+  const s = Math.max(section.w / SVG_VIEW.w, section.h / SVG_VIEW.h);
+  const ox = (section.w - SVG_VIEW.w * s) / 2;
+  const oy = (section.h - SVG_VIEW.h * s) / 2;
+  return { x0: ox + DAIS_SVG.x0 * s, x1: ox + DAIS_SVG.x1 * s, y0: oy + DAIS_SVG.y0 * s, y1: oy + DAIS_SVG.y1 * s };
 }
 
 // ── 국궁 멈춤 말풍선 (Task 10b) ───────────────────────────────────────────────
 // 국궁 자리는 임금 바로 아래(중앙선)라 머리 위 말풍선은 임금을 가린다. report 중에는
-// 박스 옆, 임금 열 반대쪽(left 매니저 → 왼쪽, right → 오른쪽)에 박스 위쪽 모서리 높이로 둔다.
+// 임금 열 반대쪽(left 매니저 → 왼쪽, right → 오른쪽)에 둔다. 가로로는 박스와 단상 막대를
+// 모두 비키고, 세로로는 바닥이 박스 윗변 +drop 이되 뒷줄 매니저 머리보다 위에 둔다.
 
 export const REPORT_BUBBLE = {
-  /** 박스와의 가로 틈 */
+  /** 박스·단상과의 가로 틈 */
   gap: 8,
-  /** 말풍선 최대 폭(ChatBubble 텍스트 140 + 여백은 넘지 않게 nowrap·ellipsis) */
-  w: 140,
-  /** 말풍선 높이(text-xs 1줄 + py-2 + border) */
+  /** 말풍선 최대 폭(ChatBubble 텍스트 최대 140 + px-3 24 + 테두리 4) */
+  w: 168,
+  /** 말풍선 높이(text-xs 1줄 + py-2 + border, 실측 36) */
   h: 36,
-  /** 말풍선 바닥이 박스 윗변보다 내려오는 양 */
+  /** 말풍선 바닥이 박스 윗변보다 내려오는 양(뒷줄 머리에 막히면 덜 내려온다) */
   drop: 8,
 } as const;
 
-/** report 말풍선 사각형(발끝 기준 px) */
-export function reportBubbleRect(slot: Slot, box: { w: number; h: number }): { x0: number; x1: number; y0: number; y1: number } {
-  const y1 = -box.h + REPORT_BUBBLE.drop;
+/** 뒷줄 매니저 박스 윗변 y 비율 기준 top */
+const BACK_ROW_TOP = 0.7;
+
+/** report 말풍선 사각형(국궁 자리 발끝 기준 px) */
+export function reportBubbleRect(
+  slot: Slot,
+  box: { w: number; h: number },
+  section: { w: number; h: number },
+): { x0: number; x1: number; y0: number; y1: number } {
+  const feetX = 0.5 * section.w;
+  const feetY = KING_FEET * section.h + 1.1 * box.h;
+  const dais = kingDaisRect(section);
+  const backTop = BACK_ROW_TOP * section.h - box.h;
+  const y1 = Math.min(feetY - box.h + REPORT_BUBBLE.drop, backTop - 2) - feetY;
   const y0 = y1 - REPORT_BUBBLE.h;
   if (slot.side === "left") {
-    const x1 = -box.w / 2 - REPORT_BUBBLE.gap;
+    const x1 = Math.min(feetX - box.w / 2, dais.x0) - REPORT_BUBBLE.gap - feetX;
     return { x0: x1 - REPORT_BUBBLE.w, x1, y0, y1 };
   }
-  const x0 = box.w / 2 + REPORT_BUBBLE.gap;
+  const x0 = Math.max(feetX + box.w / 2, dais.x1) + REPORT_BUBBLE.gap - feetX;
   return { x0, x1: x0 + REPORT_BUBBLE.w, y0, y1 };
 }
+
+// ── 이름 라벨 알약 (Task 10b) ─────────────────────────────────────────────────
+// 국궁 중 라벨이 붉은 카펫(#8B0000) 위에 오므로 반투명 한지 바탕을 깐다(먹 글씨 대비 ≥ 4.5).
+
+export const LABEL_PILL = { rgb: [239, 228, 200] as const, alpha: 0.85 };
+export const LABEL_PILL_BG = `rgba(${LABEL_PILL.rgb.join(", ")}, ${LABEL_PILL.alpha})`;
