@@ -11,7 +11,7 @@ Claude Code가 서브에이전트를 호출할 때 자동으로 `devDogam/events
 `{"id","timestamp","type","agentName","taskId","agentId"?}` (`agent_id` 가 없으면 `agentId` 키는 생략). 쓰기에 실패해도 종료 코드는 0 이고
 `events/hook-errors.log` 에 `append failed (<code>) type=… agent=…` 가 남는다.
 
-**등록 상태**: `~/.claude/settings.json` 등록은 Task 11 에서 사용자 승인 뒤에 한다(아직 등록하지 않음).
+**등록 상태**: 등록됨. 사용자 전역 `~/.claude/settings.json` 의 `hooks.SubagentStart` / `hooks.SubagentStop` 에 (`matcher: ".*"`, 두 스크립트의 절대 경로) 들어 있다. 등록 직전 백업은 `~/.claude/settings.json.bak-20261214`.
 
 ## 사전 요건
 
@@ -36,9 +36,9 @@ jq가 없어도 동작함. 기본적으로 `grep`을 사용한 단순 파싱으�
 - `<저장소>/events/` (또는 `DEVDOGAM_EVENTS_DIR`) — JSONL 파일 쓰기 권한 필요
 - `${TMPDIR:-/tmp}/` — taskId 세션 파일 쓰기 권한 필요
 
-## 등록 예시 (Task 11 에서 승인 후 적용)
+## 등록 내용 (현재 적용됨)
 
-`~/.claude/settings.json` 의 `SubagentStart`/`SubagentStop` 에 다음을 등록하면 자동 작동:
+사용자 전역 `~/.claude/settings.json` 의 `SubagentStart`/`SubagentStop` 에 다음이 등록되어 있다(프로젝트 `.claude/settings*.json` 이 아님):
 
 ```json
 {
@@ -180,16 +180,12 @@ v2.4+: Claude Code 공식 문서 `agent_type` 필드 추가 (폴백 최우선). 
 
 ## 비활성화
 
-`.claude/settings.local.json`에서 `hooks` 키 전체 삭제 또는 주석화:
+훅은 사용자 전역 `~/.claude/settings.json` 에 있다(프로젝트 `.claude/settings.local.json` 에는 없다).
+그 파일의 `hooks.SubagentStart` / `hooks.SubagentStop` 에서 `on-subagent-start.sh` / `on-subagent-stop.sh`
+를 가리키는 두 항목만 지운다(다른 훅이 없으면 두 키를 통째로 지워도 된다). 등록 이전 상태로 되돌리려면
+백업 `~/.claude/settings.json.bak-20261214` 를 참고한다(통째로 덮어쓰면 그 뒤에 바꾼 설정도 사라지니 주의).
 
-```json
-{
-  // "hooks": { ... }  // 주석화
-  "permissions": { ... }
-}
-```
-
-그 후 Claude Code 재시작. 훅은 더 이상 작동하지 않음.
+그 뒤 Claude Code 재시작. 훅은 더 이상 작동하지 않음.
 
 ## 더 알아보기
 
