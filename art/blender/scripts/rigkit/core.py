@@ -6,7 +6,7 @@ __all__ = [
     "hex_to_linear", "line_widths", "camera_view_to_canvas", "compose", "images_match",
     "alpha_bbox_height", "touches_edge", "outline_width", "ink_outline_width", "color_share", "make_halo",
     "pinholes", "enclosed_transparent",
-    "build_rig", "write_index_ts", "save_webp_lossless", "save_sheet", "budget_bytes",
+    "build_rig", "write_index_ts", "save_webp_lossless", "save_sheet", "sheet_frame", "budget_bytes",
     "validate_rig", "FACE_ROLES", "MAX_WEBP_DIM",
 ]
 
@@ -230,6 +230,16 @@ def save_sheet(frames, path, quality=82):
     for i, f in enumerate(frames):
         sheet.paste(f.convert("RGBA"), (i * fw, 0))
     sheet.save(path, "WEBP", quality=quality, method=6)
+
+
+def sheet_frame(sheet, i, fw):
+    """가로 스트립 시트에서 i번째(0부터) 프레임 = 상자 (i·fw, 0, (i+1)·fw, 시트 높이)."""
+    n = sheet.size[0] // fw
+    if sheet.size[0] % fw:
+        raise ValueError(f"sheet width {sheet.size[0]} is not a multiple of {fw}")
+    if not 0 <= i < n:
+        raise ValueError(f"frame {i} outside 0..{n - 1}")
+    return sheet.crop((i * fw, 0, (i + 1) * fw, sheet.size[1]))
 
 
 def budget_bytes(char_dir):

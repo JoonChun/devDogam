@@ -2,10 +2,11 @@
 // SSR 이미지 스택 + CSS 루프 (스펙 §5.4·§5.6). node 환경에서 renderToString 으로 확인한다.
 
 import { describe, it, expect, vi } from "vitest";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { resolve } from "path";
 import { renderToString } from "react-dom/server";
-import type { ManagerState, RigData } from "@/lib/rig/types";
+import type { ManagerName, ManagerState, RigData } from "@/lib/rig/types";
+import { BOW_DOWN_MS, BOW_FRAMES, BOW_HOLD_MS, BOW_UP_MS, CARPET_IN_MS, DISPLAY_BOX, REPORT_MS } from "@/lib/rig/constants";
 import { RIGS } from "@/data/rigs";
 import fixtureJson from "./__fixtures__/rig.fixture.json";
 import RiggedCharacter from "./RiggedCharacter";
@@ -32,6 +33,80 @@ const rules = (() => {
   return out;
 })();
 const animationDecls = (body: string) => body.match(/(^|[;\s])animation\s*:[^;]*/g) ?? [];
+
+// ── 국궁 타임라인 풀이: CSS 키프레임을 직접 읽어 시각 t(ms)에 보이는 포즈를 계산한다 ──────────────
+// 포즈 0 = 파츠, 포즈 k(1..12) = 시트 프레임 k-1. CSS 규칙: 키프레임의 animation-timing-function 은 그 키프레임에서
+// 시작하는 구간에 걸린다. steps(n[, jump-end]) = floor(u·n)/n, steps(n, jump-start) = (floor(u·n)+1)/n.
+type Kf = { at: number; value: number; timing: string | null };
+const keyframes = (name: string, value: (body: string) => number): Kf[] => {
+  const body = css.match(new RegExp(`@keyframes ${name}\\s*\\{([\\s\\S]*?)\\n\\}`))![1];
+  const out: Kf[] = [];
+  for (const m of body.matchAll(/([\d.]+)%(?:\s*,\s*([\d.]+)%)?\s*\{([^}]*)\}/g)) {
+    const timing = m[3].match(/animation-timing-function:\s*([^;]+);/)?.[1].trim() ?? null;
+    for (const at of [m[1], m[2]].filter(Boolean)) out.push({ at: Number(at), value: value(m[3]), timing });
+  }
+  return out.sort((a, b) => a.at - b.at);
+};
+const ease = (timing: string, u: number): number => {
+  if (timing === "linear") return u;
+  if (timing === "step-end") return u >= 1 ? 1 : 0;
+  if (timing === "step-start") return 1;
+  const m = timing.match(/^steps\((\d+)(?:,\s*(jump-end|end|jump-start|start))?\)$/);
+  if (!m) throw new Error(`unsupported timing ${timing}`);
+  const n = Number(m[1]);
+  const start = m[2] === "jump-start" || m[2] === "start";
+  return Math.min(1, (Math.floor(u * n) + (start ? 1 : 0)) / n);
+};
+const sample = (kfs: Kf[], animTiming: string, tMs: number): number => {
+  const off = (tMs / REPORT_MS) * 100;
+  for (let i = 0; i < kfs.length - 1; i++) {
+    const a = kfs[i], b = kfs[i + 1];
+    if (off >= a.at && off < b.at) return a.value + (b.value - a.value) * ease(a.timing ?? animTiming, (off - a.at) / (b.at - a.at));
+  }
+  return kfs[kfs.length - 1].value;
+};
+const opacityOf = (b: string) => Number(b.match(/opacity:\s*([\d.]+)/)![1]);
+const stripFrameOf = (b: string) => {
+  const t = b.match(/transform:\s*translateX\(([^;]*)\);/)![1];
+  if (t === "0") return 0;
+  return -Number(t.match(/^calc\(var\(--fw\) \* (-?\d+)\)$/)![1]);
+};
+/** 2.4s 동안 1ms 마다 { t, pose } (부분 투명 겹침이 없는지도 확인) */
+const bowPoseTimeline = () => {
+  const parts = keyframes("bow-parts", opacityOf);
+  const sheet = keyframes("bow-sheet", opacityOf);
+  const strip = keyframes("bow-strip", stripFrameOf);
+  const out: { t: number; pose: number }[] = [];
+  for (let t = 0; t < REPORT_MS; t++) {
+    const po = sample(parts, "step-end", t), so = sample(sheet, "step-end", t);
+    if (po + so !== 1 || (po !== 0 && po !== 1)) throw new Error(`t=${t}: parts ${po} + sheet ${so} != 1`);
+    out.push({ t, pose: po === 1 ? 0 : Math.round(sample(strip, "linear", t)) + 1 });
+  }
+  return out;
+};
+/** 연속 구간 [{pose, from, to(배타)}] */
+const runsOf = (tl: { t: number; pose: number }[]) => {
+  const runs: { pose: number; from: number; to: number }[] = [];
+  for (const { t, pose } of tl) {
+    const last = runs[runs.length - 1];
+    if (last && last.pose === pose) last.to = t + 1;
+    else runs.push({ pose, from: t, to: t + 1 });
+  }
+  return runs;
+};
+
+/** WebP(VP8X/VP8L/VP8) 캔버스 크기 */
+const webpSize = (buf: Buffer): { w: number; h: number } => {
+  expect(buf.toString("ascii", 0, 4)).toBe("RIFF");
+  expect(buf.toString("ascii", 8, 12)).toBe("WEBP");
+  const kind = buf.toString("ascii", 12, 16);
+  if (kind === "VP8X") return { w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) };
+  if (kind === "VP8L") {
+    const b = buf.readUInt32LE(21);
+    return { w: 1 + (b & 0x3fff), h: 1 + ((b >> 14) & 0x3fff) };
+  }
+  return { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
+};
 
 describe("RiggedCharacter — 마크업", () => {
   it("rig 이 있으면 파츠 수만큼 img(+시트 1), 박스 128×128, zIndex·transformOrigin", () => {
@@ -128,6 +203,37 @@ describe("RiggedCharacter — 마크업", () => {
       .toContain('data-animate="true"');
   });
 
+  it("bow.frames 가 BOW_FRAMES 가 아니면 시트를 쓰지 않고 파츠 그대로(data-bow=false)", () => {
+    expect(fixture.bow!.frames).toBe(BOW_FRAMES);
+    const rig: RigData = { ...fixture, bow: { ...fixture.bow!, frames: 10 } };
+    const html = renderToString(<RiggedCharacter name="planner-dojeon" state={st("report")} rig={rig} />);
+    expect(html.match(/<img/g)).toHaveLength(fixture.parts.length);
+    expect(html).toContain('data-bow="false"');
+  });
+
+  it("실제 매니저 4인 rig: bow 12프레임, 프레임 = 캔버스 크기, 시트 파일 크기 = frames×frameW × frameH, 스트립 높이 = 박스", () => {
+    const names: ManagerName[] = ["planner-dojeon", "implementer-yeongsil", "reviewer-sunsin", "ideator-yagyong"];
+    for (const n of names) {
+      const rig = RIGS[n];
+      expect(rig, n).toBeDefined();
+      const bow = rig!.bow!;
+      expect(bow, n).not.toBeNull();
+      expect(bow.frames, n).toBe(BOW_FRAMES);
+      expect([bow.frameW, bow.frameH], n).toEqual([rig!.canvas.w, rig!.canvas.h]);
+      expect(bow.src, n).toBe(`/characters/${n}/bow.webp`);
+      const file = resolve(__dirname, "../../../public", bow.src.slice(1));
+      expect(existsSync(file), file).toBe(true);
+      expect(webpSize(readFileSync(file)), n).toEqual({ w: bow.frames * bow.frameW, h: bow.frameH });
+      expect(rig!.display, n).toEqual(DISPLAY_BOX);
+      const html = renderToString(<RiggedCharacter name={n} state={st("report")} />);
+      expect(html, n).toContain('data-bow="true"');
+      const strip = html.match(/<img[^>]*bow\.webp[^>]*>/)![0];
+      expect(strip, n).toContain(`width="${BOW_FRAMES * DISPLAY_BOX.w}"`);
+      expect(strip, n).toContain(`height="${DISPLAY_BOX.h}"`);
+      expect(strip, n).toContain(`width:${BOW_FRAMES * DISPLAY_BOX.w}px;height:${DISPLAY_BOX.h}px`);
+    }
+  });
+
   it("bow 가 null 이면 시트 img 를 출력하지 않는다", () => {
     const rig: RigData = { ...fixture, bow: null };
     const html = renderToString(<RiggedCharacter name="planner-dojeon" state={st("report")} rig={rig} />);
@@ -168,14 +274,55 @@ describe("RiggedCharacter — CSS", () => {
     expect(open).toMatch(/97\.5%\s*\{\s*opacity:\s*0/);
   });
 
-  it("국궁 타임라인: 2.4s, 20.8%/45.8%/62.5%/79.2%, steps(11)", () => {
+  it("국궁 타임라인: 2.4s, 구간 경계 % 는 constants 에서, steps(BOW_FRAMES-1)·-(BOW_FRAMES-1)", () => {
     const strip = css.match(/@keyframes bow-strip\s*\{([\s\S]*?)\n\}/)![1];
-    for (const p of ["20.8%", "45.8%", "62.5%", "79.2%"]) expect(strip).toContain(p);
-    expect(strip.match(/steps\(11\)/g)).toHaveLength(2);
-    expect(strip).toMatch(/translateX\(calc\(var\(--fw\) \* -11\)\)/);
-    expect(css).toMatch(/bow-strip 2\.4s/);
-    expect(css).toMatch(/bow-sheet 2\.4s/);
-    expect(css).toMatch(/bow-parts 2\.4s/);
+    const pctOf = (ms: number) => `${+((ms / REPORT_MS) * 100).toFixed(4)}%`;
+    const bounds = [CARPET_IN_MS, CARPET_IN_MS + BOW_DOWN_MS, CARPET_IN_MS + BOW_DOWN_MS + BOW_HOLD_MS,
+      CARPET_IN_MS + BOW_DOWN_MS + BOW_HOLD_MS + BOW_UP_MS].map(pctOf);
+    expect(bounds).toEqual(["20.8333%", "45.8333%", "62.5%", "79.1667%"]);
+    for (const p of bounds) expect(strip).toContain(p);
+    const last = BOW_FRAMES - 1;
+    expect(strip).toContain(`steps(${last}, jump-end)`);
+    expect(strip).toContain(`steps(${last}, jump-start)`);
+    expect(strip.match(/steps\(\d+/g)).toEqual([`steps(${last}`, `steps(${last}`]);
+    expect(strip.match(/translateX\(calc\(var\(--fw\) \* (-\d+)\)\)/g)).toEqual(
+      Array(2).fill(`translateX(calc(var(--fw) * -${last}))`));
+    expect(REPORT_MS).toBe(2400);
+    expect(css).toMatch(/bow-strip 2\.4s linear/);
+    expect(css).toMatch(/bow-sheet 2\.4s step-end/);
+    expect(css).toMatch(/bow-parts 2\.4s step-end/);
+  });
+
+  it("국궁 프레임 표: 내려가기·올라오기 모두 12프레임을 빠짐없이, 멈춤 ≥0.3s, 파츠↔시트는 겹침 없이 한 번에", () => {
+    const runs = runsOf(bowPoseTimeline());
+    if (process.env.PRINT_BOW_TABLE) console.log(runs.map(r => `pose ${String(r.pose).padStart(2)}  ${r.from}–${r.to}ms  (${r.to - r.from}ms)`).join("\n"));
+    const descent = Array.from({ length: BOW_FRAMES + 1 }, (_, k) => k); // 0..12
+    const rise = Array.from({ length: BOW_FRAMES }, (_, k) => BOW_FRAMES - 1 - k); // 11..0
+    expect(runs.map(r => r.pose)).toEqual([...descent, ...rise]);
+    const down0 = CARPET_IN_MS, hold0 = down0 + BOW_DOWN_MS, up0 = hold0 + BOW_HOLD_MS, up1 = up0 + BOW_UP_MS;
+    const near = (a: number, b: number) => expect(Math.abs(a - b), `${a} vs ${b}`).toBeLessThanOrEqual(1);
+    near(runs[0].to, down0); // 파츠 → 시트 프레임 0(포즈 1)
+    near(runs[BOW_FRAMES].from, hold0); // 포즈 12 도달 = 내려가기 0.6s
+    near(runs[BOW_FRAMES].to, up0); // 멈춤 0.4s 뒤 올라오기 시작
+    expect(runs[BOW_FRAMES].to - runs[BOW_FRAMES].from).toBeGreaterThanOrEqual(300);
+    expect(runs[BOW_FRAMES].from - runs[0].to).toBeGreaterThanOrEqual(BOW_DOWN_MS - 1);
+    near(runs[runs.length - 1].from, up1); // 포즈 1 다음 파츠 복귀
+    // 내려가기 1..11 은 600/11ms, 올라오기 11..1 은 400/11ms 씩 고르게
+    for (const r of runs.slice(1, BOW_FRAMES)) expect(Math.abs(r.to - r.from - BOW_DOWN_MS / 11)).toBeLessThanOrEqual(1);
+    for (const r of runs.slice(BOW_FRAMES + 1, -1)) expect(Math.abs(r.to - r.from - BOW_UP_MS / 11)).toBeLessThanOrEqual(1);
+  });
+
+  it("시트·스트립·파츠는 같은 박스: .sheet inset 0·overflow hidden, .strip 왼쪽 위 0, .part 100%", () => {
+    const body = (sel: string) => rules.find(r => r.sel === sel)!.body;
+    expect(body(".sheet")).toMatch(/position:\s*absolute/);
+    expect(body(".sheet")).toMatch(/inset:\s*0/);
+    expect(body(".sheet")).toMatch(/overflow:\s*hidden/);
+    expect(body(".strip")).toMatch(/top:\s*0/);
+    expect(body(".strip")).toMatch(/left:\s*0/);
+    expect(body(".strip")).toMatch(/max-width:\s*none/);
+    expect(body(".part")).toMatch(/inset:\s*0/);
+    expect(body(".part")).toMatch(/width:\s*100%/);
+    expect(body(".part")).toMatch(/height:\s*100%/);
   });
 
   it("1회성 타임라인은 data-animate=false 에서 꺼지고, 모두 backwards 채움", () => {

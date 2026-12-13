@@ -14,6 +14,17 @@ from mathutils import Vector  # noqa: E402
 import scene_common as sc  # noqa: E402
 
 
+# 국궁 때 두 팔(소매·손, 그리고 앞팔에 달린 소품)이 함께 움직이는 공수 회전(허리 로컬, X 만).
+# 두 어깨 피벗이 같은 높이·깊이(±x 만 다름)라 같은 X 회전이면 두 손이 같은 만큼 움직여 소품을 놓지 않는다.
+# (Task 18 전에는 앞·뒤 팔에 Z ±12° 를 반대로 줘서 국궁 최저점에서 뒤 손이 앙부일구·서책에서 떨어졌다.)
+GONGSU_ROT = (math.radians(-20), 0.0, 0.0)
+
+
+def register_gongsu(waist, pv_front, pv_back):
+    """매니저 공통 국궁 등록: 허리 waist 를 숙이고 두 팔 피벗을 같은 GONGSU_ROT 로 보간(위치는 그대로)."""
+    sc.register_bow(waist, [(pv, tuple(pv.location), GONGSU_ROT) for pv in (pv_front, pv_back)])
+
+
 def mesh(coll, name, verts, faces, hexc, mat_name, smooth=True, marks=()):
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(v) for v in verts], [], faces)

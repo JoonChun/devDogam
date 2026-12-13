@@ -125,8 +125,15 @@
 }
 
 /* ── report: 2.4s 국궁 타임라인 (시트가 있을 때만) ───────────────────────────
- * 0~20.8% 카펫 진입(파츠) · 20.8~45.8% 내려가기 0→11 · 45.8~62.5% 멈춤 ·
- * 62.5~79.2% 올라오기 11→0 · 79.2~100% 카펫 퇴장(파츠). bow 가 없으면 파츠가 그대로 남는다.
+ * 시각(ms)은 constants.ts: 카펫 진입 0~500 · 내려가기 500~1100 · 멈춤 1100~1500 · 올라오기 1500~1900 ·
+ * 카펫 퇴장 1900~2400 → 20.8333% / 45.8333% / 62.5% / 79.1667%.
+ * 포즈 0 = 파츠(무손실), 포즈 k(1..12) = 시트 프레임 k-1 (translateX(-(k-1) × 표시 폭)).
+ * - 내려가기: steps(11) = jump-end. 500ms 에 프레임 0(포즈 1)부터 54.5ms 마다 하나씩, 1100ms 에 프레임 11(포즈 12).
+ * - 멈춤: 프레임 11 유지(400ms).
+ * - 올라오기: steps(11, jump-start). 1500ms 에 바로 프레임 10(포즈 11), 36.4ms 마다 하나씩 프레임 0(포즈 1)까지,
+ *   1900ms 에 파츠(포즈 0)로. jump-end 를 쓰면 프레임 0 이 1900ms 에 닿자마자 파츠로 바뀌어 포즈 1 이 빠진다.
+ * 프레임 표는 RiggedCharacter.test.tsx 가 키프레임을 직접 풀어 확인한다. 11 = BOW_FRAMES - 1(시험이 묶는다).
+ * bow 가 없거나 frames ≠ BOW_FRAMES 면 data-bow="false" 라 파츠가 그대로 남는다.
  */
 
 .root[data-state="report"][data-bow="true"]:not([data-animate="false"])
@@ -242,24 +249,24 @@
 
 @keyframes bow-parts {
   0% { opacity: 1; }
-  20.8% { opacity: 0; }
-  79.2% { opacity: 1; }
+  20.8333% { opacity: 0; }
+  79.1667% { opacity: 1; }
   100% { opacity: 1; }
 }
 
 @keyframes bow-sheet {
   0% { opacity: 0; }
-  20.8% { opacity: 1; }
-  79.2% { opacity: 0; }
+  20.8333% { opacity: 1; }
+  79.1667% { opacity: 0; }
   100% { opacity: 0; }
 }
 
-/* 프레임 k = translateX(-k × 표시 폭). steps(11) 은 끝값에 구간 끝에서 도달한다 */
+/* 프레임 i = translateX(-i × 표시 폭). 내려가기 jump-end, 올라오기 jump-start (위 주석) */
 @keyframes bow-strip {
   0% { transform: translateX(0); animation-timing-function: step-end; }
-  20.8% { transform: translateX(0); animation-timing-function: steps(11); }
-  45.8% { transform: translateX(calc(var(--fw) * -11)); animation-timing-function: step-end; }
-  62.5% { transform: translateX(calc(var(--fw) * -11)); animation-timing-function: steps(11); }
-  79.2% { transform: translateX(0); }
+  20.8333% { transform: translateX(0); animation-timing-function: steps(11, jump-end); }
+  45.8333% { transform: translateX(calc(var(--fw) * -11)); animation-timing-function: step-end; }
+  62.5% { transform: translateX(calc(var(--fw) * -11)); animation-timing-function: steps(11, jump-start); }
+  79.1667% { transform: translateX(0); }
   100% { transform: translateX(0); }
 }

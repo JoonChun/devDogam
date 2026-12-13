@@ -49,32 +49,10 @@ def parse(argv):
 def main():
     name, out, full = parse(sys.argv)
     scene = bpy.context.scene
-    coll = next((c for c in sc.character_collections(scene) if c["rig_character"] == name), None)
-    if coll is None:
-        raise RuntimeError(f"no character collection {name!r}; have "
-                           f"{[c['rig_character'] for c in sc.character_collections(scene)]}")
-    cam = sc.find_camera(coll)
-    if cam is None:
-        raise RuntimeError(f"{name}: no camera")
-    if cam.get("rig_facing") != coll.get("rig_facing"):
-        raise RuntimeError(f"{name}: camera facing {cam.get('rig_facing')} != {coll.get('rig_facing')}")
-    scene.camera = cam
+    coll, cam = sc.character_and_camera(scene, name)
     sc.set_bow_pose(0.0, coll)  # 대기 자세
 
-    face_ink = sc.face_ink_collection(scene, create=False)
-    mine = set(coll.all_objects) | {o for o in (face_ink.all_objects if face_ink else []) if o.get("rig_owner") == name}
-    renderables = [o for o in scene.objects if o.type in ("MESH", "CURVE")]
-    parts = {}
-    for o in sorted(mine, key=lambda o: o.name):
-        if o.type not in ("MESH", "CURVE"):
-            continue
-        if "rig_part" not in o:
-            raise RuntimeError(f"{name}: renderable {o.name} has no rig_part")
-        info = {"id": o["rig_part"], "z": int(o["rig_z"]), "group": o["rig_group"], "role": o.get("rig_role")}
-        prev = parts.setdefault(info["id"], dict(info, objects=[]))
-        if {k: prev[k] for k in info} != info:
-            raise RuntimeError(f"{name}: part {info['id']} inconsistent: {prev} vs {info}")
-        prev["objects"].append(o)
+    parts, mine, renderables = sc.collect_parts(scene, coll)
 
     canvas = (scene.render.resolution_x, scene.render.resolution_y)
     os.makedirs(out, exist_ok=True)
@@ -82,25 +60,17 @@ def main():
         if fn.endswith(".png") or fn == "meta.json":
             os.remove(os.path.join(out, fn))
     tmp = os.path.join(out, "_tmp_render.png")
-    saved = {o: o.hide_render for o in renderables}
-    try:
-        for pid in sorted(parts, key=lambda k: parts[k]["z"]):
-            show = set(parts[pid]["objects"])
-            for o in renderables:
-                o.hide_render = o not in show
-            rgba = sc.render_rgba(scene, tmp, coll)
-            if not rgba[..., 3].any():
-                raise RuntimeError(f"{name}: part {pid} rendered empty")
-            sc.write_png(os.path.join(out, f"{pid}.png"), rgba)
-            print(f"PART {pid} z={parts[pid]['z']} group={parts[pid]['group']} role={parts[pid]['role']}")
-        if full:
-            hidden_by_default = {"eyes-closed", "eyes-happy", "mouth-open"}
+    sc.render_part_pngs(scene, coll, parts, renderables, out, tmp)
+    if full:
+        hidden_by_default = {"eyes-closed", "eyes-happy", "mouth-open"}
+        saved = {o: o.hide_render for o in renderables}
+        try:
             for o in renderables:
                 o.hide_render = not (o in mine and parts[o["rig_part"]]["role"] not in hidden_by_default)
             sc.write_png(os.path.join(out, "_full.png"), sc.render_rgba(scene, tmp, coll))
-    finally:
-        for o, h in saved.items():
-            o.hide_render = h
+        finally:
+            for o, h in saved.items():
+                o.hide_render = h
 
     style = json.loads(coll["rig_style"]) if "rig_style" in coll else {}
     meta = {

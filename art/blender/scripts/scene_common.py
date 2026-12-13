@@ -395,6 +395,65 @@ def set_bow_pose(t, coll=None):
     bpy.context.view_layer.update()
 
 
+# ── 파츠 렌더 공용(render_parts.py·render_bow.py) ──────────
+def character_and_camera(scene, name):
+    """이름으로 인물 컬렉션과 카메라를 찾아 씬 카메라로 정한다(facing 이 다르면 오류)."""
+    coll = next((c for c in character_collections(scene) if c["rig_character"] == name), None)
+    if coll is None:
+        raise RuntimeError(f"no character collection {name!r}; have "
+                           f"{[c['rig_character'] for c in character_collections(scene)]}")
+    cam = find_camera(coll)
+    if cam is None:
+        raise RuntimeError(f"{name}: no camera")
+    if cam.get("rig_facing") != coll.get("rig_facing"):
+        raise RuntimeError(f"{name}: camera facing {cam.get('rig_facing')} != {coll.get('rig_facing')}")
+    scene.camera = cam
+    return coll, cam
+
+
+def collect_parts(scene, coll):
+    """인물의 렌더 대상(컬렉션 + 그 인물의 face_ink 커브)을 파츠 id 로 묶는다.
+    돌려줌: (parts {id: {id,z,group,role,objects}}, mine 집합, 씬의 모든 렌더 대상 목록)."""
+    name = coll["rig_character"]
+    face_ink = face_ink_collection(scene, create=False)
+    mine = set(coll.all_objects) | {o for o in (face_ink.all_objects if face_ink else []) if o.get("rig_owner") == name}
+    renderables = [o for o in scene.objects if o.type in ("MESH", "CURVE")]
+    parts = {}
+    for o in sorted(mine, key=lambda o: o.name):
+        if o.type not in ("MESH", "CURVE"):
+            continue
+        if "rig_part" not in o:
+            raise RuntimeError(f"{name}: renderable {o.name} has no rig_part")
+        info = {"id": o["rig_part"], "z": int(o["rig_z"]), "group": o["rig_group"], "role": o.get("rig_role")}
+        prev = parts.setdefault(info["id"], dict(info, objects=[]))
+        if {k: prev[k] for k in info} != info:
+            raise RuntimeError(f"{name}: part {info['id']} inconsistent: {prev} vs {info}")
+        prev["objects"].append(o)
+    return parts, mine, renderables
+
+
+def render_part_pngs(scene, coll, parts, renderables, out, tmp, only=None):
+    """parts 의 각 파츠를 그 파츠 오브젝트만 보이게 렌더해 <out>/<id>.png 로 쓴다(z 순). only 가 있으면 그 id 만.
+    끝나면 hide_render 를 되돌린다."""
+    name = coll["rig_character"]
+    saved = {o: o.hide_render for o in renderables}
+    try:
+        for pid in sorted(parts, key=lambda k: parts[k]["z"]):
+            if only is not None and pid not in only:
+                continue
+            show = set(parts[pid]["objects"])
+            for o in renderables:
+                o.hide_render = o not in show
+            rgba = render_rgba(scene, tmp, coll)
+            if not rgba[..., 3].any():
+                raise RuntimeError(f"{name}: part {pid} rendered empty")
+            write_png(os.path.join(out, f"{pid}.png"), rgba)
+            print(f"PART {pid} z={parts[pid]['z']} group={parts[pid]['group']} role={parts[pid]['role']}")
+    finally:
+        for o, h in saved.items():
+            o.hide_render = h
+
+
 # ── 픽셀 → 메타데이터 없는 PNG ─────────────────────────
 def write_png(path, rgba):
     """uint8 (H, W, 4) 위→아래 배열을 메타데이터 없는 RGBA PNG 로 쓴다(청크: IHDR·sRGB·IDAT·IEND).

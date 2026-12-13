@@ -17,6 +17,18 @@
      이 하나라도 있으면 실패
   5. 파츠 WebP 무손실(public/characters/<name>/parts/<id>.webp, 다시 읽어 PNG 와 같은지 확인)
   6. build_rig → validate_rig(오류 있으면 실패) → src/data/rigs/<name>.json, index.ts(있는 rig 이름 정렬)
+
+  python3 art/blender/scripts/postprocess.py bow --name <ManagerName> --build <render_bow 폴더>
+      --parts-build <render_parts 폴더> [--quality 82] [--preview <png>] [--no-write]
+
+  국궁 시트(계획 Task 18): 포즈 k = 0..12 마다 대기 합성과 같은 파츠(visible_parts, rig z 순)를 합성한다.
+  1. k=0 합성본이 --parts-build 의 대기 합성본과 images_match 가 아니면 실패(종료 1). 커밋된 파츠 WebP
+     (public/characters/<name>/parts)가 있으면 그 합성본과도 같아야 한다(앱이 그리는 그림과 시트가 같은 자리).
+  2. 모든 프레임 touches_edge False(캔버스 여백).
+  3. k=1..12 의 12프레임을 save_sheet(quality) → public/characters/<name>/bow.webp, rig JSON 의 bow 만
+     {src, frames:12, frameW, frameH} 로 바꾼다(파츠·피벗은 그대로, validate_rig 통과해야 함).
+  parts 하위 명령은 rig JSON 을 다시 쓸 때 이미 있는 bow 를 지우지 않는다(bow.webp 가 있을 때).
+
 --no-write 면 5·6 의 파일 쓰기를 건너뛴다(검사만; 일부러 망가뜨린 빌드로 검사가 실패하는지 볼 때).
 배경은 관문 1 결정 (a) 한지라 후광 파츠를 만들지 않는다(--halo 는 거부).
 """
@@ -34,9 +46,10 @@ from PIL import Image  # noqa: E402
 
 from rigkit import (alpha_bbox_height, build_rig, budget_bytes, color_share, compose,  # noqa: E402
                     enclosed_transparent, images_match, ink_outline_width, line_widths, outline_width, pinholes,
-                    save_webp_lossless, touches_edge, validate_rig, write_index_ts)
+                    save_sheet, save_webp_lossless, sheet_frame, touches_edge, validate_rig, write_index_ts)
 
 DISPLAY = (128, 128)  # DISPLAY_BOX (src/lib/rig/constants.ts)
+BOW_FRAMES = 12  # BOW_FRAMES (src/lib/rig/constants.ts) — 시트에는 포즈 1..12, 포즈 0 은 대기 파츠
 HIDDEN_ROLES = {"eyes-closed", "eyes-happy", "mouth-open", "scroll", "seal", "seal-mark"}  # CSS 기본 숨김
 ROTATIONS = {"head": 4.0, "armFront": 8.0, "armBack": 8.0, "prop": 8.0}
 HOLE_RADIUS = 16
@@ -253,13 +266,14 @@ def write_outputs(name, meta, imgs):
                 raise Fail(f"webp round trip mismatch: {p['id']}")
     parts = [{"id": p["id"], "z": p["z"], "group": p["group"], "role": p.get("role")}
              for p in sorted(meta["parts"], key=lambda p: p["z"])]
-    rig = build_rig(name, meta["facing"], tuple(meta["canvas"]), DISPLAY, meta["pivots"], parts, None)
+    rig_dir = os.path.join(REPO, "src", "data", "rigs")
+    rig = build_rig(name, meta["facing"], tuple(meta["canvas"]), DISPLAY, meta["pivots"], parts,
+                    existing_bow(name, rig_dir))
     errs = validate_rig(rig)
     if errs:
         for e in errs:
             log(f"VALIDATE_FAIL {e}")
         raise Fail(f"validate_rig: {len(errs)} error(s)")
-    rig_dir = os.path.join(REPO, "src", "data", "rigs")
     with open(os.path.join(rig_dir, f"{name}.json"), "w", encoding="utf-8") as f:
         json.dump(rig, f, indent=2, ensure_ascii=False)
         f.write("\n")
@@ -271,6 +285,131 @@ def write_outputs(name, meta, imgs):
     for p in parts:
         size = os.path.getsize(os.path.join(part_dir, p["id"] + ".webp"))
         log(f"  part {p['id']:<14} z={p['z']:<3} group={p['group']:<9} role={p['role']} bytes={size}")
+
+
+def existing_bow(name, rig_dir):
+    """이미 쓴 rig JSON 의 bow(시트 파일이 실제로 있을 때만). parts 를 다시 써도 국궁 시트를 잃지 않게."""
+    path = os.path.join(rig_dir, f"{name}.json")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        bow = json.load(f).get("bow")
+    if bow and os.path.exists(os.path.join(REPO, "public", bow["src"].lstrip("/"))):
+        return bow
+    return None
+
+
+# ── 국궁 시트 ─────────────────────────────────────────
+def load_webp_parts(name, meta):
+    d = os.path.join(REPO, "public", "characters", name, "parts")
+    if not os.path.isdir(d):
+        return None
+    out = {}
+    for p in meta["parts"]:
+        path = os.path.join(d, p["id"] + ".webp")
+        if not os.path.exists(path):
+            return None
+        with Image.open(path) as im:
+            out[p["id"]] = im.convert("RGBA")
+    return out
+
+
+def cmd_bow(args):
+    build = os.path.abspath(args.build)
+    meta, idle_imgs = load_build(os.path.abspath(args.parts_build))
+    if meta["name"] != args.name:
+        raise Fail(f"parts meta name {meta['name']} != --name {args.name}")
+    with open(os.path.join(build, "meta.json"), encoding="utf-8") as f:
+        bmeta = json.load(f)
+    if bmeta["name"] != args.name:
+        raise Fail(f"bow meta name {bmeta['name']} != --name {args.name}")
+    if bmeta["parts"] != meta["parts"] or bmeta["canvas"] != meta["canvas"]:
+        raise Fail("bow build parts/canvas differ from parts build (rebuild one of them)")
+    if len(bmeta["poses"]) != BOW_FRAMES + 1:
+        raise Fail(f"bow build has {len(bmeta['poses'])} poses, need {BOW_FRAMES + 1}")
+    vis = [p["id"] for p in visible_parts(meta)]
+    log(f"BOW compose parts (z order, default-visible only)={vis}")
+
+    frames = []
+    for k in range(BOW_FRAMES + 1):
+        kdir = os.path.join(build, f"k{k:02d}")
+        imgs = {}
+        for pid in vis:
+            with Image.open(os.path.join(kdir, pid + ".png")) as im:
+                imgs[pid] = im.convert("RGBA")
+                if list(im.size) != meta["canvas"]:
+                    raise Fail(f"k{k:02d}/{pid} size {im.size} != canvas")
+        frames.append(compose([imgs[pid] for pid in vis]))
+
+    errs = []
+    idle = composite(meta, idle_imgs)
+    ok0 = images_match(frames[0], idle)
+    log(f"BOW k00 == idle composite (parts build): {ok0}")
+    if not ok0:
+        errs.append("k=0 composite != idle composite")
+    webp = load_webp_parts(args.name, meta)
+    if webp is not None:
+        okw = images_match(frames[0], composite(meta, webp))
+        log(f"BOW k00 == idle composite (committed parts webp): {okw}")
+        if not okw:
+            errs.append("k=0 composite != composite of committed parts webp")
+    for k, fr in enumerate(frames):
+        a = np.asarray(fr)[:, :, 3]
+        x0, y0, x1, y1 = _bbox(a)
+        edge = touches_edge(fr)
+        log(f"BOW k{k:02d} t={bmeta['poses'][k]:.4f} bbox=({x0},{y0})-({x1},{y1}) touches_edge={edge}")
+        if edge:
+            errs.append(f"k{k:02d} touches canvas edge")
+    a0 = np.asarray(frames[0]).astype(int)
+    a1 = np.asarray(frames[1]).astype(int)
+    log(f"BOW info k00→k01 changed px (max channel diff > 8) = {int((np.abs(a1 - a0).max(axis=2) > 8).sum())}")
+    if errs:
+        for e in errs:
+            log(f"CHECK_FAIL {e}")
+        raise Fail(f"{len(errs)} check(s) failed")
+
+    sheet_frames = frames[1:]
+    fw, fh = sheet_frames[0].size
+    if args.preview:
+        os.makedirs(os.path.dirname(os.path.abspath(args.preview)), exist_ok=True)
+        strip = Image.new("RGBA", (fw * len(frames), fh), (239, 228, 200, 255))  # 한지 바탕, k00..k12
+        for k, fr in enumerate(frames):
+            strip.alpha_composite(fr, (k * fw, 0))
+        strip.save(args.preview)
+        log(f"PREVIEW {args.preview} (k00..k12 on hanji)")
+    if args.no_write:
+        log("NO_WRITE: checks passed, outputs not written")
+        log(f"POSTPROCESS_OK {args.name}")
+        return
+
+    char_dir = os.path.join(REPO, "public", "characters", args.name)
+    sheet_path = os.path.join(char_dir, "bow.webp")
+    save_sheet(sheet_frames, sheet_path, quality=args.quality)
+    with Image.open(sheet_path) as back:
+        back = back.convert("RGBA")
+        if back.size != (fw * BOW_FRAMES, fh):
+            raise Fail(f"sheet size {back.size} != {(fw * BOW_FRAMES, fh)}")
+        for i in range(BOW_FRAMES):
+            d = np.abs(np.asarray(sheet_frame(back, i, fw)).astype(int) - np.asarray(sheet_frames[i]).astype(int))
+            log(f"BOW sheet frame {i} (pose {i + 1}) lossy error: mean={d.mean():.3f} max={int(d.max())}")
+    rig_dir = os.path.join(REPO, "src", "data", "rigs")
+    rig_path = os.path.join(rig_dir, f"{args.name}.json")
+    with open(rig_path, encoding="utf-8") as f:
+        rig = json.load(f)
+    rig["bow"] = {"src": f"/characters/{args.name}/bow.webp", "frames": BOW_FRAMES, "frameW": fw, "frameH": fh}
+    errs = validate_rig(rig)
+    if errs:
+        for e in errs:
+            log(f"VALIDATE_FAIL {e}")
+        raise Fail(f"validate_rig: {len(errs)} error(s)")
+    with open(rig_path, "w", encoding="utf-8") as f:
+        json.dump(rig, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    names = sorted(fn[:-5] for fn in os.listdir(rig_dir) if fn.endswith(".json"))
+    write_index_ts(names, os.path.join(rig_dir, "index.ts"))
+    log(f"WROTE {os.path.relpath(sheet_path, REPO)} bytes={os.path.getsize(sheet_path)} q={args.quality}, "
+        f"rig bow={rig['bow']}, budget_bytes={budget_bytes(char_dir)}")
+    log(f"POSTPROCESS_OK {args.name}")
 
 
 def cmd_parts(args):
@@ -320,10 +459,19 @@ def main(argv=None):
     p.add_argument("--preview")
     p.add_argument("--halo", action="store_true")
     p.add_argument("--no-write", action="store_true")
+    b = sub.add_parser("bow")
+    b.add_argument("--name", required=True)
+    b.add_argument("--build", required=True)
+    b.add_argument("--parts-build", required=True)
+    b.add_argument("--quality", type=int, default=82)
+    b.add_argument("--preview")
+    b.add_argument("--no-write", action="store_true")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "parts":
             cmd_parts(args)
+        elif args.cmd == "bow":
+            cmd_bow(args)
     except Fail as exc:
         log(f"POSTPROCESS_FAIL {exc}")
         return 1

@@ -161,5 +161,10 @@
       "role": "seal"
     }
   ],
-  "bow": null
+  "bow": {
+    "src": "/characters/reviewer-sunsin/bow.webp",
+    "frames": 12,
+    "frameW": 256,
+    "frameH": 256
+  }
 }

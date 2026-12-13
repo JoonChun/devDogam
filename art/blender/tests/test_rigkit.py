@@ -7,7 +7,7 @@ from PIL import Image
 
 from rigkit import (alpha_bbox_height, budget_bytes, build_rig, camera_view_to_canvas, color_share,
                     compose, hex_to_linear, images_match, line_widths, make_halo, outline_width,
-                    ink_outline_width, pinholes, enclosed_transparent, save_sheet, save_webp_lossless, touches_edge, validate_rig, write_index_ts)
+                    ink_outline_width, pinholes, enclosed_transparent, save_sheet, save_webp_lossless, sheet_frame, touches_edge, validate_rig, write_index_ts)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -229,6 +229,35 @@ def test_save_sheet_limits(tmp_path):
         save_sheet([Image.new("RGBA", (10, 10))], tmp_path / "s.webp", quality=78)
     save_sheet([Image.new("RGBA", (10, 10))] * 3, tmp_path / "ok.webp")
     assert Image.open(tmp_path / "ok.webp").size == (30, 10)
+
+
+def test_sheet_frame_crops_ith_frame(tmp_path):
+    """12프레임 시트에서 i번째 잘라내기 = 원본 프레임과 같은 크기·같은 위치(무손실로 저장해 픽셀까지 비교)."""
+    fw, fh = 16, 12
+    frames = []
+    for i in range(12):
+        im = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+        im.putpixel((i % fw, i % fh), (200, 10 * i, 30, 255))  # 프레임마다 다른 자리의 점
+        frames.append(im)
+    sheet = Image.new("RGBA", (fw * 12, fh), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        sheet.paste(f, (i * fw, 0))
+    for i in range(12):
+        got = sheet_frame(sheet, i, fw)
+        assert got.size == (fw, fh)
+        assert images_match(got, frames[i]), i
+    with pytest.raises(ValueError):
+        sheet_frame(sheet, 12, fw)
+    with pytest.raises(ValueError):
+        sheet_frame(sheet, -1, fw)
+    # save_sheet 로 저장한 손실 시트도 같은 크기·위치(점이 i번째 프레임의 같은 자리에서 가장 진하다)
+    save_sheet(frames, tmp_path / "s.webp")
+    lossy = Image.open(tmp_path / "s.webp")
+    for i in range(12):
+        f = sheet_frame(lossy, i, fw)
+        assert f.size == (fw, fh)
+        a = f.getchannel("A")
+        assert a.getpixel((i % fw, i % fh)) == max(a.getdata()), i
 
 
 def test_budget_bytes(tmp_path):

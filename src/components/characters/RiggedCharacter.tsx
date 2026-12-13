@@ -6,7 +6,7 @@
 
 import React, { useEffect } from "react";
 import { CHARACTERS } from "@/lib/characters";
-import { BLINK_PERIOD_S, DISPLAY_BOX } from "@/lib/rig/constants";
+import { BLINK_PERIOD_S, BOW_FRAMES, DISPLAY_BOX } from "@/lib/rig/constants";
 import type { BodyState, ManagerName, ManagerState, RigData } from "@/lib/rig/types";
 import { RIGS } from "@/data/rigs";
 import styles from "./RiggedCharacter.module.css";
@@ -32,7 +32,9 @@ type RootStyle = React.CSSProperties & { "--blink": string; "--fw": string; "--d
 
 export default function RiggedCharacter({ name, state, rig: rigProp }: Props) {
   const rig = rigProp ?? RIGS[name];
-  const bow = rig?.bow ?? null;
+  // CSS 스트립 키프레임은 BOW_FRAMES(12) 프레임에 맞춰 짜여 있다. 다른 프레임 수의 시트는 잘못 넘어가므로
+  // 쓰지 않고 파츠 그대로 둔다(빌드 쪽 validate_rig 도 12 를 강제한다).
+  const bow = rig?.bow && rig.bow.frames === BOW_FRAMES ? rig.bow : null;
   const bowSrc = bow?.src;
 
   // 국궁 시트 미리 디코딩 — 마운트 effect 라 SSR 에서는 돌지 않는다

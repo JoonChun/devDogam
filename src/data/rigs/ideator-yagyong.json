@@ -152,5 +152,10 @@
       "group": "armBack"
     }
   ],
-  "bow": null
+  "bow": {
+    "src": "/characters/ideator-yagyong/bow.webp",
+    "frames": 12,
+    "frameW": 256,
+    "frameH": 256
+  }
 }

@@ -32,7 +32,7 @@ import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import scene_common as sc  # noqa: E402
-from characters._common import build_face, lathe, paint, tube, uv_sphere  # noqa: E402
+from characters._common import build_face, register_gongsu, lathe, paint, tube, uv_sphere  # noqa: E402
 from characters._common import mesh as _mesh  # noqa: E402
 
 NAME = "ideator-yagyong"
@@ -406,10 +406,7 @@ def build(collection):
         sc.register_part(ob, "brush", "prop", Z["brush"])
 
     # ── 공수 포즈 등록(국궁) ───────────────────────────
-    sc.register_bow(waist, [
-        (pv_front, tuple(pv_front.location), (math.radians(-20), 0.0, math.radians(12) * N)),
-        (pv_back, tuple(pv_back.location), (math.radians(-20), 0.0, math.radians(-12) * N)),
-    ])
+    register_gongsu(waist, pv_front, pv_back)  # 두 팔이 함께(소품을 놓지 않게)
 
     # ── 얼굴(face_ink: Freestyle 제외, 그룹 head) ──────
     build_face(head, HEAD_C, HEAD_R, yaw, Z, h_px, BLUSH)

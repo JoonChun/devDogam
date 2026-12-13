@@ -27,5 +27,9 @@ export const BLINK_PERIOD_S: Record<ManagerName, number> = {
   "ideator-yagyong": 5.9,
 };
 
+/** 국궁 시트 프레임 수(포즈 1..12; 포즈 0 은 대기 파츠). RiggedCharacter.module.css 의 steps(11)·-11 과
+ *  art/blender/scripts/postprocess.py BOW_FRAMES·rigkit.validate_rig 가 이 값에 묶여 있다 */
+export const BOW_FRAMES = 12;
+
 /** 매니저 표시 박스(CSS px) */
 export const DISPLAY_BOX = { w: 128, h: 128 } as const;

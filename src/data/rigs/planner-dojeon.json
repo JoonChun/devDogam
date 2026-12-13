@@ -128,5 +128,10 @@
       "group": "prop"
     }
   ],
-  "bow": null
+  "bow": {
+    "src": "/characters/planner-dojeon/bow.webp",
+    "frames": 12,
+    "frameW": 256,
+    "frameH": 256
+  }
 }
