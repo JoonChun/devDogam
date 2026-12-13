@@ -19,7 +19,7 @@
 - 머티리얼 Emission 색과 Freestyle 선 색은 scene-linear 다. hex 는 반드시 `rigkit.hex_to_linear` 로 바꿔 넣는다(그대로 넣으면 출력이 밝아진다).
 - 얼굴 선은 **잉크 Emission 커브로 고정**한다(Grease Pencil 안 씀). 얼굴 커브는 컬렉션 `face_ink` 에 두고 Freestyle 라인셋에서 제외한다(안 빼면 커브 둘레에 외곽선이 붙어 약 6px 가 된다).
 - 먹선 `#1d1611`. 외곽선 **2.0%·H**, 안쪽 선 **1.2%·H**(농도 80%), 얼굴 선 **1.6%·H**. H = 렌더 캔버스 안 캐릭터 bbox 높이(px). Calligraphy 미사용(쓰면 max/min ≤ 1.3).
-- 관복 바탕색: 정도전 `#2C5F8D`, 장영실 `#B8651E`, 정약용 `#7BA05B`(`characters.ts` 의 hex, 먹선 대비 2.66·4.19·5.98). 이순신은 관문 2 결정값(대비 ≥2.5).
+- 관복 바탕색: 정도전 `#2C5F8D`, 장영실 `#B8651E`, 정약용 `#7BA05B`(`characters.ts` 의 hex, 먹선 대비 2.66·4.19·5.98). 이순신 갑주 `#5F80A8`(관문 2 결정, 대비 4.37).
 - 팔레트: 한지 `#efe4c8`, 피부 `#f6d9b4`, 사모 `#221a14`, 금 `#d8b13a`/`#b98a2e`, 깃 `#f4ecd8`, 볼터치 `#e88f7e`(이순신 0 또는 ≤30%), 朱 `#b5302a`. 뷰 변환 Standard. 머티리얼은 Emission 단색만.
 - `scene.render.dither_intensity = 0`, `render.use_stamp*` 전부 False, `film_transparent = True`.
 - 품위 상한(§5.6): 머리 ±4°, 몸 ±6°, squash ≤2%, 끄덕임 1회, tween(easeInOut)만, 국궁 20~25°·공수·내려가기 ≥0.6s·멈춤 ≥0.3s, 뒷걸음 복귀. 금지: 손바닥 내밀기, 고개 젓기, 과장된 표정, 칼을 뽑거나 만지는 동작. 이순신 칼은 어떤 파츠 그룹 애니메이션에도 속하지 않는다.
@@ -29,6 +29,7 @@
 - 커밋은 작업 단위마다 해도 된다. **푸시는 매번 사용자에게 다시 묻는다.** 커밋 메시지 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - `~/.claude/settings.json` 수정(훅 등록)은 **Task 11 에서 사용자 승인 뒤에만**.
 - 저장소 안의 앱이 복사한 사본(`vibe_coding_practive/`, `dogam-samples/`, `setup-ubuntu.sh`)은 커밋하지 않는다. vitest·tsc·eslint 는 Task 1 에서 이 폴더들을 검사 범위에서 뺀다(지금은 tsc 오류 496건·eslint 95건이 전부 이 폴더에서 나온다).
+- **[관문 뒤 확정, 2026-12-14]** 배경 = (a) 한지 톤(후광 없음, `--halo` 안 씀). 렌더 엔진 = **Cycles**(BOX 필터 폭 1.0) + 메타데이터 없는 PNG 직접 쓰기(EEVEE 는 스파이크에서 색·선 검사 불합격, Cycles PNG 메타데이터에 렌더 시간이 들어가 해시가 달라짐). 얼굴 role(`eyes-*`·`mouth*`) 파츠는 그룹 `head`. 국궁 시트는 정확히 12프레임(`validate_rig` 가 검사). 관문 2 보강: 몸·사모의 3/4 방향감, 학 흉배 식별, 앙부일구 모양. 파츠 ±8° 구멍 검사는 실패할 수 있는 정의(회전 후 내부 구멍 = α<128 이면서 4방향 이웃이 α≥128)로 바꾼다.
 - JSON 을 import 해 타입에 넣을 때는 `as Scenario[]`, `as RigData` 로 단언한다(JSON 의 문자열은 리터럴 유니온으로 추론되지 않는다). 테스트 헬퍼도 strict 타입 검사 대상이다(tsconfig include 가 `**/*.ts(x)`).
 
 ## 이 계획이 정한 값 (스펙이 빌더에게 맡긴 것)
