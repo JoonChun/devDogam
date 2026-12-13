@@ -132,6 +132,7 @@
     "src": "/characters/planner-dojeon/bow.webp",
     "frames": 12,
     "frameW": 256,
-    "frameH": 256
+    "frameH": 256,
+    "idleHash": "sha256:cabb8c88265f8547ae2333b314a8338d37bced0389dc0d49c6186cf6ff06614d"
   }
 }

@@ -156,6 +156,7 @@
     "src": "/characters/ideator-yagyong/bow.webp",
     "frames": 12,
     "frameW": 256,
-    "frameH": 256
+    "frameH": 256,
+    "idleHash": "sha256:ee0ae612b2b7750b3b37414093f9a952d445786a3a426b41126a362d31d4fe09"
   }
 }

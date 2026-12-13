@@ -132,6 +132,7 @@
     "src": "/characters/implementer-yeongsil/bow.webp",
     "frames": 12,
     "frameW": 256,
-    "frameH": 256
+    "frameH": 256,
+    "idleHash": "sha256:497001bf5c66bf1867180490ac4add28c9840686c2d4dee7ef0b2f46680c6abe"
   }
 }

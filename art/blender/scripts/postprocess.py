@@ -27,7 +27,16 @@
   2. 모든 프레임 touches_edge False(캔버스 여백).
   3. k=1..12 의 12프레임을 save_sheet(quality) → public/characters/<name>/bow.webp, rig JSON 의 bow 만
      {src, frames:12, frameW, frameH} 로 바꾼다(파츠·피벗은 그대로, validate_rig 통과해야 함).
-  parts 하위 명령은 rig JSON 을 다시 쓸 때 이미 있는 bow 를 지우지 않는다(bow.webp 가 있을 때).
+  bow 는 rig JSON bow.idleHash 에 그 시트를 만든 대기 합성본의 image_hash 를 남긴다.
+  parts 하위 명령은 rig JSON 을 다시 쓸 때 이미 있는 bow 를 지우지 않는다(bow.webp 가 있을 때). 단, 새 대기
+  합성본의 해시가 bow.idleHash 와 다르면(또는 idleHash 가 없으면) 낡은 시트라 bow 를 null 로 내리고
+  STALE_BOW 경고를 찍는다(종료 0). 실패(종료 1)로 막지 않는 까닭: bow 는 커밋된 파츠 WebP 와 k=0 이 같아야
+  하므로, parts 가 막히면 bow 도 돌 수 없는 교착이 된다. bow 가 null 이면 앱은 국궁 동안 파츠를 그대로
+  보여 준다(data-bow="false") — 다른 그림의 시트가 섞이는 일은 없다. 경고를 보면 bow 를 다시 돌린다.
+
+  python3 art/blender/scripts/postprocess.py stamp-bow --name <ManagerName>
+  idleHash 가 생기기 전에 만든 bow 에 커밋된 파츠 WebP 합성본의 해시를 적는다(이행용, WebP 는 안 건드림).
+  그 시트가 지금 커밋된 파츠로 만들어졌다는 것을 확인했을 때만 쓴다. 이미 다른 idleHash 가 있으면 실패.
 
 --no-write 면 5·6 의 파일 쓰기를 건너뛴다(검사만; 일부러 망가뜨린 빌드로 검사가 실패하는지 볼 때).
 배경은 관문 1 결정 (a) 한지라 후광 파츠를 만들지 않는다(--halo 는 거부).
@@ -46,7 +55,8 @@ from PIL import Image  # noqa: E402
 
 from rigkit import (alpha_bbox_height, build_rig, budget_bytes, color_share, compose,  # noqa: E402
                     enclosed_transparent, images_match, ink_outline_width, line_widths, outline_width, pinholes,
-                    save_sheet, save_webp_lossless, sheet_frame, touches_edge, validate_rig, write_index_ts)
+                    image_hash, save_sheet, save_webp_lossless, sheet_frame, touches_edge, validate_rig,
+                    write_index_ts)
 
 DISPLAY = (128, 128)  # DISPLAY_BOX (src/lib/rig/constants.ts)
 BOW_FRAMES = 12  # BOW_FRAMES (src/lib/rig/constants.ts) — 시트에는 포즈 1..12, 포즈 0 은 대기 파츠
@@ -251,7 +261,7 @@ def hole_check(meta, imgs, base_alpha):
 
 
 # ── 5·6. 산출물 ────────────────────────────────────────
-def write_outputs(name, meta, imgs):
+def write_outputs(name, meta, imgs, idle_hash):
     part_dir = os.path.join(REPO, "public", "characters", name, "parts")
     os.makedirs(part_dir, exist_ok=True)
     keep = {p["id"] + ".webp" for p in meta["parts"]}
@@ -268,7 +278,7 @@ def write_outputs(name, meta, imgs):
              for p in sorted(meta["parts"], key=lambda p: p["z"])]
     rig_dir = os.path.join(REPO, "src", "data", "rigs")
     rig = build_rig(name, meta["facing"], tuple(meta["canvas"]), DISPLAY, meta["pivots"], parts,
-                    existing_bow(name, rig_dir))
+                    fresh_bow(existing_bow(name, rig_dir), idle_hash))
     errs = validate_rig(rig)
     if errs:
         for e in errs:
@@ -297,6 +307,54 @@ def existing_bow(name, rig_dir):
     if bow and os.path.exists(os.path.join(REPO, "public", bow["src"].lstrip("/"))):
         return bow
     return None
+
+
+def fresh_bow(bow, idle_hash):
+    """bow 가 이 대기 합성본(idle_hash)으로 만든 시트면 그대로, 아니면 None(STALE_BOW 경고)."""
+    if bow is None:
+        return None
+    if bow.get("idleHash") == idle_hash:
+        return bow
+    log(f"STALE_BOW WARNING: idle composite {idle_hash} != bow.idleHash {bow.get('idleHash')} — "
+        f"bow set to null (app falls back to parts). Re-run `postprocess.py bow` for this manager.")
+    return None
+
+
+def rig_composite(name, rig):
+    """커밋된 파츠 WebP 를 rig parts 의 기본 표시 상태(HIDDEN_ROLES 제외, z 순)로 합성."""
+    layers = []
+    for p in sorted(rig["parts"], key=lambda p: p["z"]):
+        if p.get("role") in HIDDEN_ROLES:
+            continue
+        path = os.path.join(REPO, "public", p["src"].lstrip("/"))
+        if not os.path.exists(path):
+            raise Fail(f"missing part webp {p['src']}")
+        with Image.open(path) as im:
+            layers.append(im.convert("RGBA"))
+    return compose(layers)
+
+
+def cmd_stamp_bow(args):
+    rig_path = os.path.join(REPO, "src", "data", "rigs", f"{args.name}.json")
+    with open(rig_path, encoding="utf-8") as f:
+        rig = json.load(f)
+    bow = rig.get("bow")
+    if bow is None or not os.path.exists(os.path.join(REPO, "public", bow["src"].lstrip("/"))):
+        raise Fail("no bow sheet to stamp")
+    h = image_hash(rig_composite(args.name, rig))
+    if bow.get("idleHash") == h:
+        log(f"STAMP unchanged {args.name} idleHash={h}")
+        return
+    if bow.get("idleHash") is not None:
+        raise Fail(f"bow.idleHash {bow['idleHash']} != committed parts {h}: stale sheet, re-run bow")
+    bow["idleHash"] = h
+    errs = validate_rig(rig)
+    if errs:
+        raise Fail(f"validate_rig: {errs}")
+    with open(rig_path, "w", encoding="utf-8") as f:
+        json.dump(rig, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    log(f"STAMP {args.name} idleHash={h}")
 
 
 # ── 국궁 시트 ─────────────────────────────────────────
@@ -396,7 +454,8 @@ def cmd_bow(args):
     rig_path = os.path.join(rig_dir, f"{args.name}.json")
     with open(rig_path, encoding="utf-8") as f:
         rig = json.load(f)
-    rig["bow"] = {"src": f"/characters/{args.name}/bow.webp", "frames": BOW_FRAMES, "frameW": fw, "frameH": fh}
+    rig["bow"] = {"src": f"/characters/{args.name}/bow.webp", "frames": BOW_FRAMES, "frameW": fw, "frameH": fh,
+                  "idleHash": image_hash(idle)}
     errs = validate_rig(rig)
     if errs:
         for e in errs:
@@ -445,7 +504,7 @@ def cmd_parts(args):
     if args.no_write:
         log("NO_WRITE: checks passed, outputs not written")
     else:
-        write_outputs(args.name, meta, imgs)
+        write_outputs(args.name, meta, imgs, image_hash(preview))
     log(f"POSTPROCESS_OK {args.name}")
 
 
@@ -466,12 +525,16 @@ def main(argv=None):
     b.add_argument("--quality", type=int, default=82)
     b.add_argument("--preview")
     b.add_argument("--no-write", action="store_true")
+    st = sub.add_parser("stamp-bow")
+    st.add_argument("--name", required=True)
     args = ap.parse_args(argv)
     try:
         if args.cmd == "parts":
             cmd_parts(args)
         elif args.cmd == "bow":
             cmd_bow(args)
+        elif args.cmd == "stamp-bow":
+            cmd_stamp_bow(args)
     except Fail as exc:
         log(f"POSTPROCESS_FAIL {exc}")
         return 1

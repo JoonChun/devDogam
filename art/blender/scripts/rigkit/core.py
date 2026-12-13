@@ -1,13 +1,14 @@
 """rigkit.core — 함수 목록은 __all__ 참고. PIL/numpy 는 함수 안에서 지연 import."""
 import json
 import os
+import re
 
 __all__ = [
     "hex_to_linear", "line_widths", "camera_view_to_canvas", "compose", "images_match",
     "alpha_bbox_height", "touches_edge", "outline_width", "ink_outline_width", "color_share", "make_halo",
     "pinholes", "enclosed_transparent",
     "build_rig", "write_index_ts", "save_webp_lossless", "save_sheet", "sheet_frame", "budget_bytes",
-    "validate_rig", "FACE_ROLES", "MAX_WEBP_DIM",
+    "validate_rig", "image_hash", "FACE_ROLES", "MAX_WEBP_DIM",
 ]
 
 MAX_WEBP_DIM = 16383
@@ -52,6 +53,17 @@ def compose(layers):
 def images_match(a, b):
     import numpy as np
     return a.size == b.size and np.array_equal(np.asarray(a.convert("RGBA")), np.asarray(b.convert("RGBA")))
+
+
+def image_hash(img):
+    """RGBA 픽셀 해시 "sha256:<64 hex>". 크기도 넣는다(같은 바이트라도 모양이 다르면 다른 그림).
+    국궁 시트가 어느 대기 합성본으로 만들어졌는지 rig JSON bow.idleHash 에 남길 때 쓴다."""
+    import hashlib
+    import numpy as np
+    a = np.ascontiguousarray(np.asarray(img.convert("RGBA"), dtype=np.uint8))
+    h = hashlib.sha256(f"{img.size[0]}x{img.size[1]}:".encode())
+    h.update(a.tobytes())
+    return "sha256:" + h.hexdigest()
 
 
 def _alpha(img):
@@ -190,6 +202,7 @@ def build_rig(name, facing, canvas, display, pivots, parts, bow):
         "parts": out_parts,
         "bow": None if bow is None else {
             "src": bow["src"], "frames": bow["frames"], "frameW": bow["frameW"], "frameH": bow["frameH"],
+            **({"idleHash": bow["idleHash"]} if "idleHash" in bow else {}),
         },
     }
 
@@ -274,4 +287,7 @@ def validate_rig(rig):
             errs.append(f"bow.frames must be 12, got {bow['frames']}")
         if bow["frames"] * bow["frameW"] > MAX_WEBP_DIM:
             errs.append(f"bow sheet width {bow['frames'] * bow['frameW']} > {MAX_WEBP_DIM}")
+        h = bow.get("idleHash")
+        if h is not None and not (isinstance(h, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", h)):
+            errs.append(f"bow.idleHash must be 'sha256:<64 hex>', got {h!r}")
     return errs

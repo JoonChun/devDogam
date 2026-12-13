@@ -165,6 +165,7 @@
     "src": "/characters/reviewer-sunsin/bow.webp",
     "frames": 12,
     "frameW": 256,
-    "frameH": 256
+    "frameH": 256,
+    "idleHash": "sha256:3b546c6391a21a7990ecae3bac08d6f06e2e58de9e22725c7f6e24d063b0f440"
   }
 }
