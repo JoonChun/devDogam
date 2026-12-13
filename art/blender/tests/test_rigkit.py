@@ -1,0 +1,194 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from rigkit import (alpha_bbox_height, budget_bytes, build_rig, camera_view_to_canvas, color_share,
+                    compose, hex_to_linear, images_match, line_widths, make_halo, outline_width,
+                    save_sheet, save_webp_lossless, touches_edge, validate_rig, write_index_ts)
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def row_img(px):
+    im = Image.new("RGBA", (len(px), 1), (0, 0, 0, 0))
+    for i, p in enumerate(px):
+        if p is None:
+            continue
+        if isinstance(p, tuple):
+            h, a = p
+        else:
+            h, a = p, 255
+        im.putpixel((i, 0), (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16), a))
+    return im
+
+
+def sample_rig():
+    pv = {g: [1, 2] for g in ("body", "head", "armFront", "armBack", "prop")}
+    parts = [{"id": "body", "z": 1, "group": "body"}, {"id": "eyes", "z": 2, "group": "head", "role": "eyes-open"}]
+    return build_rig("planner-dojeon", "right", (256, 256), (128, 128), pv, parts, None)
+
+
+def test_hex_to_linear():
+    assert hex_to_linear("#ffffff") == pytest.approx((1, 1, 1))
+    assert hex_to_linear("#000000") == pytest.approx((0, 0, 0))
+    assert hex_to_linear("#808080")[0] == pytest.approx(0.2159, abs=1e-3)
+
+
+def test_stdlib_only_import():
+    code = ("import sys; sys.modules['PIL']=None; sys.modules['numpy']=None; sys.path.insert(0, %r);"
+            "import rigkit; rigkit.hex_to_linear('#ffffff'); rigkit.line_widths(10)") % str(ROOT / "art/blender/scripts")
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_line_widths():
+    assert line_widths(205) == pytest.approx({"outer": 4.1, "inner": 2.46, "face": 3.28})
+
+
+def test_camera_view_to_canvas():
+    assert camera_view_to_canvas((0.5, 0.75), (256, 256)) == (128.0, 64.0)
+
+
+def test_compose_order():
+    a = Image.new("RGBA", (2, 2), (255, 0, 0, 255))
+    b = Image.new("RGBA", (2, 2), (0, 0, 255, 255))
+    assert compose([a, b]).getpixel((0, 0)) == (0, 0, 255, 255)
+    assert compose([b, a]).getpixel((0, 0)) == (255, 0, 0, 255)
+
+
+def test_images_match():
+    a = Image.new("RGBA", (3, 3), (1, 2, 3, 4))
+    b = a.copy()
+    assert images_match(a, b)
+    b.putpixel((1, 1), (1, 2, 3, 5))
+    assert not images_match(a, b)
+
+
+def test_alpha_bbox_height_and_touches_edge():
+    im = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    for y in range(3, 8):
+        im.putpixel((5, y), (0, 0, 0, 255))
+    assert alpha_bbox_height(im) == 5
+    assert not touches_edge(im)
+    im.putpixel((0, 4), (0, 0, 0, 255))
+    assert touches_edge(im)
+
+
+def test_outline_width_alpha_weighted():
+    img = row_img([None, ("#1d1611", 72), "#1d1611", "#1d1611", "#2c5f8d"])
+    assert outline_width(img, 0, "left", "#2c5f8d") == pytest.approx(2.282, abs=1e-3)
+    assert outline_width(img.transpose(Image.FLIP_LEFT_RIGHT), 0, "right", "#2c5f8d") == pytest.approx(2.282, abs=1e-3)
+    with pytest.raises(ValueError):
+        outline_width(row_img(["#1d1611"]), 0, "left", "#2c5f8d")
+
+
+def test_color_share():
+    img = row_img(["#2c5f8d", "#2c5f8d", "#1d1611", ("#ff0000", 100), None])
+    assert color_share(img, ["#2c5f8d"]) == pytest.approx(2 / 3)
+    assert color_share(img, ["#2c5f8d", "#1d1611"]) == 1.0
+
+
+def test_make_halo():
+    im = Image.new("RGBA", (11, 11), (0, 0, 0, 0))
+    im.putpixel((5, 5), (0, 0, 0, 255))
+    h = make_halo(im, 2)
+    assert h.size == im.size
+    assert h.getpixel((5, 3)) == (0xef, 0xe4, 0xc8, 255)
+    assert h.getpixel((5, 2))[3] == 0
+    assert h.getpixel((3, 3))[3] == 0  # 원형: 대각 (2,2) 는 반경 2 밖
+
+
+def test_build_rig_matches_ts_shape():
+    rig = sample_rig()
+    assert set(rig) == {"name", "facing", "canvas", "display", "pivots", "parts", "bow"}
+    assert rig["canvas"] == {"w": 256, "h": 256} and rig["display"] == {"w": 128, "h": 128}
+    assert rig["parts"][0] == {"id": "body", "src": "/characters/planner-dojeon/parts/body.webp", "z": 1, "group": "body"}
+    assert "role" not in rig["parts"][0] and rig["parts"][1]["role"] == "eyes-open"
+    assert rig["bow"] is None
+    rig2 = build_rig("a", "left", (1, 1), (1, 1), rig["pivots"], [],
+                     {"src": "/s.webp", "frames": 12, "frameW": 256, "frameH": 256})
+    assert rig2["bow"] == {"src": "/s.webp", "frames": 12, "frameW": 256, "frameH": 256}
+
+
+def test_write_index_ts_empty_reproduces_current():
+    p = ROOT / "src/data/rigs/index.ts"
+    import tempfile, os
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "index.ts")
+        write_index_ts([], out)
+        assert open(out, encoding="utf-8").read() == p.read_text(encoding="utf-8")
+
+
+def test_write_index_ts_sorted(tmp_path):
+    out = tmp_path / "index.ts"
+    write_index_ts(["reviewer-sunsin", "implementer-yeongsil"], str(out))
+    t = out.read_text(encoding="utf-8")
+    assert t.startswith("// 자동 생성: art/blender/scripts/postprocess.py — 직접 고치지 말 것\n")
+    assert t.index('"./implementer-yeongsil.json"') < t.index('"./reviewer-sunsin.json"')
+    assert '"implementer-yeongsil": rig_implementer_yeongsil as RigData,' in t
+    assert "export const RIGS: Partial<Record<ManagerName, RigData>> = {\n" in t
+
+
+def test_save_webp_lossless(tmp_path):
+    im = Image.new("RGBA", (8, 8), (10, 20, 30, 0))
+    im.putpixel((1, 1), (10, 20, 30, 200))
+    save_webp_lossless(im, tmp_path / "a.webp")
+    assert images_match(Image.open(tmp_path / "a.webp"), im)
+
+
+def test_save_sheet_limits(tmp_path):
+    with pytest.raises(ValueError):
+        save_sheet([Image.new("RGBA", (1400, 10))] * 12, tmp_path / "s.webp")
+    with pytest.raises(ValueError):
+        save_sheet([Image.new("RGBA", (10, 10))], tmp_path / "s.webp", quality=78)
+    save_sheet([Image.new("RGBA", (10, 10))] * 3, tmp_path / "ok.webp")
+    assert Image.open(tmp_path / "ok.webp").size == (30, 10)
+
+
+def test_budget_bytes(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a/x").write_bytes(b"1234")
+    (tmp_path / "y").write_bytes(b"12")
+    assert budget_bytes(str(tmp_path)) == 6
+
+
+def test_validate_rig_ok():
+    assert validate_rig(sample_rig()) == []
+
+
+def test_validate_rig_duplicates_and_pivot():
+    rig = sample_rig()
+    rig["parts"].append({"id": "body", "src": "x", "z": 1, "group": "body"})
+    del rig["pivots"]["prop"]
+    e = validate_rig(rig)
+    assert any("duplicate part id" in x for x in e)
+    assert any("duplicate z" in x for x in e)
+    assert any("pivot" in x and "prop" in x for x in e)
+
+
+def test_validate_rig_rejects_sword_in_prop():
+    rig = sample_rig()
+    rig["parts"].append({"id": "sword", "src": "x", "z": 99, "group": "prop"})
+    assert any("sword" in e for e in validate_rig(rig))
+
+
+def test_validate_rig_face_role_must_be_head():
+    rig = sample_rig()
+    for role in ("eyes-open", "eyes-closed", "eyes-happy", "mouth", "mouth-open"):
+        r = sample_rig()
+        r["parts"].append({"id": "f", "src": "x", "z": 50, "group": "body", "role": role})
+        assert any("head" in e for e in validate_rig(r)), role
+    rig["parts"].append({"id": "scroll", "src": "x", "z": 51, "group": "prop", "role": "scroll"})
+    assert validate_rig(rig) == []
+
+
+def test_validate_rig_bow_rules():
+    rig = sample_rig()
+    rig["bow"] = {"src": "s", "frames": 12, "frameW": 256, "frameH": 256}
+    assert validate_rig(rig) == []
+    rig["bow"]["frames"] = 10
+    assert any("12" in e for e in validate_rig(rig))
+    rig["bow"] = {"src": "s", "frames": 12, "frameW": 1400, "frameH": 256}
+    assert any("16383" in e for e in validate_rig(rig))

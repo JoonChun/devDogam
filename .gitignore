@@ -16,3 +16,6 @@
 # 스파이크 렌더 산출물(재생성 가능)
 art/spike/out/
 art/spike/out2/
+
+# 블렌더 빌드 중간 산출물(재생성 가능)
+art/blender/build/
