@@ -229,15 +229,32 @@ function onAgentStart(w: World, event: AgentEvent, now: number): World {
   return cancelBowRequest(next, m);
 }
 
-function onAgentEnd(w: World, event: AgentEvent, now: number): World {
+/** end 의 지울 항목 찾기. agentId 가 있으면 이름이 달라도(SubagentStop 에 agent_type 이 없어 "unknown" 등)
+ *  실행 중인 다른 이름 아래에서 같은 agentId 를 찾는다 — 이름은 찾은 쪽을 따른다 */
+function findEnding(w: World, event: AgentEvent): { name: string; idx: number } | null {
   const name = resolveAgentName(event.agentName);
-  const m = managerOf(name);
-  if (!m) return w;
   const list = w.running[name] ?? [];
-  const idx = event.agentId !== undefined
-    ? list.findIndex((e) => e.key === event.agentId)
-    : list.findIndex((e) => e.key === null); // 추가 순서라 첫 항목이 가장 오래된 것
-  if (idx < 0) return w; // 지울 항목 없음 → 국궁 없이 무시
+  if (event.agentId === undefined) {
+    if (!managerOf(name)) return null;
+    const idx = list.findIndex((e) => e.key === null); // 추가 순서라 첫 항목이 가장 오래된 것
+    return idx < 0 ? null : { name, idx };
+  }
+  const own = list.findIndex((e) => e.key === event.agentId);
+  if (own >= 0 && managerOf(name)) return { name, idx: own };
+  for (const [other, entries] of Object.entries(w.running)) {
+    if (other === name || !managerOf(other)) continue;
+    const idx = entries.findIndex((e) => e.key === event.agentId);
+    if (idx >= 0) return { name: other, idx };
+  }
+  return null;
+}
+
+function onAgentEnd(w: World, event: AgentEvent, now: number): World {
+  const found = findEnding(w, event);
+  if (!found) return w; // 지울 항목 없음 → 국궁 없이 무시
+  const { name, idx } = found;
+  const m = managerOf(name)!;
+  const list = w.running[name] ?? [];
   const before = busy(w, m);
   let next: World = { ...w, running: { ...w.running, [name]: list.filter((_, i) => i !== idx) } };
   if (before > 0 && busy(next, m) === 0) {

@@ -387,3 +387,31 @@ describe("world reducer ② — 시간·카펫·숨은 탭·리셋·mock", () =>
     expect(w.managers["reviewer-sunsin"].body).toBe("report");
   });
 });
+
+describe("world reducer — 이름이 다른 agent_end (SubagentStop 에 agent_type 이 없을 때)", () => {
+  it("unknown 이름의 end 라도 agentId 가 맞으면 원래 이름에서 지우고 그 매니저가 국궁", () => {
+    let w = createWorld(t0);
+    w = reduce(w, ev("agent_start","Explore",{agentId:"x1"}));
+    expect(busy(w,"ideator-yagyong")).toBe(1);
+    w = reduce(w, ev("agent_end","unknown",{agentId:"x1",at:500}));
+    expect(busy(w,"ideator-yagyong")).toBe(0);
+    expect(w.running["research-jeja"] ?? []).toHaveLength(0);
+    expect(isBowRequested(w,"ideator-yagyong")).toBe(true);
+  });
+
+  it("다른 매니저 소속 이름의 end 라도 agentId 가 실행 중인 쪽에서 지운다", () => {
+    let w = createWorld(t0);
+    w = reduce(w, ev("agent_start","security-chukhu",{agentId:"c1"}));
+    w = reduce(w, ev("agent_end","general-purpose",{agentId:"c1",at:500}));
+    expect(busy(w,"reviewer-sunsin")).toBe(0);
+    expect(isBowRequested(w,"reviewer-sunsin")).toBe(true);
+    expect(isBowRequested(w,"implementer-yeongsil")).toBe(false);
+  });
+
+  it("agentId 가 어디에도 없으면 무시", () => {
+    let w = createWorld(t0);
+    w = reduce(w, ev("agent_start","Explore",{agentId:"x1"}));
+    w = reduce(w, ev("agent_end","unknown",{agentId:"zz",at:500}));
+    expect(busy(w,"ideator-yagyong")).toBe(1);
+  });
+});
