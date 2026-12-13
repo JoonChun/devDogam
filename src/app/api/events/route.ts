@@ -4,13 +4,14 @@
 import { NextRequest } from "next/server";
 import chokidar from "chokidar";
 import { promises as fs } from "fs";
-import { resolve } from "path";
+import { eventsStreamPath } from "@/lib/eventsPath";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs"; // chokidar는 Node 런타임 필수
 
+// ${DEVDOGAM_EVENTS_DIR:-<cwd>/events}/stream.jsonl — hooks/_emit.sh 와 같은 규칙.
 // process.cwd()는 dev 서버 기동 시 devDogam/ 기준
-const STREAM_PATH = resolve(process.cwd(), "events/stream.jsonl");
+const STREAM_PATH = eventsStreamPath();
 
 export async function GET(request: NextRequest) {
   const lastEventId = request.headers.get("last-event-id");
