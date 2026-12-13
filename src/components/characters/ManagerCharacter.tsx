@@ -1,5 +1,5 @@
 import React from "react";
-import { AnimatePresence, motion, type TargetAndTransition } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotionConfig, type TargetAndTransition } from "framer-motion";
 import { CHARACTERS } from "@/lib/characters";
 import { DISPLAY_BOX, REPORT_MS, CARPET_IN_MS, CARPET_OUT_MS } from "@/lib/rig/constants";
 import { LABEL_H, LABEL_PILL_BG, REPORT_BUBBLE, carpetTarget, dojeCluster, reportBubbleRect, type Slot } from "@/lib/rig/layout";
@@ -42,11 +42,15 @@ function moveTarget(state: ManagerState, dx: number, dy: number): TargetAndTrans
 }
 
 export default function ManagerCharacter({ slot, state, busy, dojes, message, section }: Props) {
+  // reduced motion 이면 framer 가 카펫 이동을 건너뛰어 제자리에서 국궁(정지 파츠)한다.
+  // 그때 국궁 말풍선(카펫 자리 기준 좌표)은 섹션 밖으로 나가므로 제자리 말풍선으로 보인다.
+  const reducedMotion = useReducedMotionConfig() === true;
   const character = CHARACTERS[slot.name];
   if (!character || !character.manager) return null;
 
   const { side } = slot;
   const report = state.body === "report";
+  const onCarpet = report && !reducedMotion;
   const { dx, dy } = carpetTarget(slot, box, section);
   const cluster = dojeCluster(slot, dojes.length, box);
   const bubble = reportBubbleRect(slot, box, section);
@@ -57,7 +61,7 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
   return (
     <div className="relative" style={{ width: box.w, height: box.h }}>
       {/* 평소 말풍선 — 머리 위 absolute(제자리) */}
-      {message && !report && (
+      {message && !onCarpet && (
         <div
           style={{
             position: "absolute",
@@ -80,7 +84,7 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
         animate={moveTarget(state, dx, dy)}
       >
         {/* 국궁 말풍선 — 임금 열 반대쪽(단상 막대 밖). 멈춤 구간(+1100~1500ms)에만 보인다 */}
-        {message && report && (
+        {message && onCarpet && (
           <div
             className={styles.bubble}
             data-phase="report"

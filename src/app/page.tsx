@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MotionConfig } from "framer-motion";
+import { MotionConfig, useReducedMotion } from "framer-motion";
 import TaskScroll from "@/components/scroll/TaskScroll";
 import ManagerCharacter from "@/components/characters/ManagerCharacter";
 import KingCharacter from "@/components/characters/KingCharacter";
@@ -11,7 +11,8 @@ import { useEventStore } from "@/stores/eventStore";
 import { useWorldStore } from "@/stores/worldStore";
 import { useWorldDriver } from "@/lib/rig/useWorldDriver";
 import { busy, activeDojes } from "@/lib/rig/world";
-import { MANAGER_SLOTS, managerZ } from "@/lib/rig/layout";
+import { MANAGER_SLOTS, managerZ, restBubbleBlocked } from "@/lib/rig/layout";
+import { DISPLAY_BOX } from "@/lib/rig/constants";
 import { CHARACTERS } from "@/lib/characters";
 import { createEventStream } from "@/lib/eventStream";
 import { deriveManagerBubbles } from "@/lib/managerBubbles";
@@ -82,6 +83,11 @@ export default function Page() {
   // → 월드의 매니저 바쁨(busy) 상태로 합성 제목 도출.
   // (진짜 user prompt 텍스트는 Phase 2의 UserPromptSubmit 훅으로 대체 예정)
   const busyByManager = MANAGER_SLOTS.map((slot) => busy(world, slot.name));
+  /** 지금 카펫에서 국궁 중인 매니저(대기열이라 한 번에 1명). reduced motion 이면 제자리 국궁이라 없음 */
+  const reducedMotion = useReducedMotion() === true;
+  const reporter = reducedMotion
+    ? undefined
+    : MANAGER_SLOTS.find((slot) => world.managers[slot.name].body === "report");
   const isActive = busyByManager.some((b) => b > 0);
   const taskTitle =
     currentTask?.title ??
@@ -177,6 +183,8 @@ export default function Page() {
         {/* 매니저 4인 — 뒷줄 z10, 앞줄 z12, 국궁 중 z25 */}
         {MANAGER_SLOTS.map((slot, i) => {
           const state = world.managers[slot.name];
+          // 국궁 말풍선과 같은 자리에 오는 제자리 말풍선은 국궁 동안만 숨긴다(layout.restBubbleBlocked)
+          const hideBubble = restBubbleBlocked(slot, reporter, DISPLAY_BOX, section);
           return (
             <div
               key={slot.name}
@@ -193,7 +201,7 @@ export default function Page() {
                 state={state}
                 busy={busyByManager[i]}
                 dojes={activeDojes(world, slot.name)}
-                message={managerBubbles[slot.name]}
+                message={hideBubble ? undefined : managerBubbles[slot.name]}
                 section={section}
               />
             </div>

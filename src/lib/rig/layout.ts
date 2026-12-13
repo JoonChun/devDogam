@@ -131,6 +131,42 @@ export function reportBubbleRect(
   return { x0, x1: x0 + REPORT_BUBBLE.w, y0, y1 };
 }
 
+// ── 제자리 말풍선과 국궁 말풍선의 충돌 (Task 19) ─────────────────────────────────
+// 제자리 말풍선(머리 위, ManagerCharacter)은 마지막 메시지를 계속 보여 준다. 국궁 말풍선은
+// 뒷줄 머리 바로 위 높이라, 같은 쪽 뒷줄 매니저의 제자리 말풍선과 같은 자리에 온다
+// (1280×800 실측: 장영실 국궁 말풍선 x 753~881 ↔ 이순신 말풍선 x 768~897, y 같은 줄).
+// 국궁 2.4s 동안 겹치는 제자리 말풍선만 잠시 숨긴다(스크린리더 aria-live 는 그대로).
+
+/** 제자리 말풍선: 박스 위 8px, 최대 폭 140(page/ManagerCharacter), 꼬리 여유 8 */
+const REST_BUBBLE = { gap: 8, w: 140, tail: 8 } as const;
+
+/** 제자리 말풍선 사각형(섹션 px) */
+export function restBubbleRect(
+  slot: Slot,
+  box: { w: number; h: number },
+  section: { w: number; h: number },
+): { x0: number; x1: number; y0: number; y1: number } {
+  const cx = slot.left * section.w;
+  const y1 = slot.top * section.h - box.h - REST_BUBBLE.gap;
+  const half = REST_BUBBLE.w / 2 + REST_BUBBLE.tail;
+  return { x0: cx - half, x1: cx + half, y0: y1 - REPORT_BUBBLE.h, y1 };
+}
+
+/** reporter 가 국궁 중일 때 slot 의 제자리 말풍선이 국궁 말풍선과 겹쳐 숨겨야 하는가 */
+export function restBubbleBlocked(
+  slot: Slot,
+  reporter: Slot | undefined,
+  box: { w: number; h: number },
+  section: { w: number; h: number },
+): boolean {
+  if (!reporter || reporter.name === slot.name) return false;
+  const fx = 0.5 * section.w;
+  const fy = KING_FEET * section.h + 1.1 * box.h;
+  const b = reportBubbleRect(reporter, box, section);
+  const r = restBubbleRect(slot, box, section);
+  return fx + b.x0 < r.x1 && r.x0 < fx + b.x1 && fy + b.y0 < r.y1 && r.y0 < fy + b.y1;
+}
+
 // ── 이름 라벨 알약 (Task 10b) ─────────────────────────────────────────────────
 // 국궁 중 라벨이 붉은 카펫(#8B0000) 위에 오므로 반투명 한지 바탕을 깐다(먹 글씨 대비 ≥ 4.5).
 

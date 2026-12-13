@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CHARACTERS } from "@/lib/characters";
 import {
   DOJE_H, DOJE_W, KING_LABEL_H, LABEL_H, LABEL_PILL, MANAGER_SLOTS,
-  carpetTarget, dojeCluster, kingDaisRect, managerZ, reportBubbleRect, type Slot,
+  carpetTarget, dojeCluster, kingDaisRect, managerZ, reportBubbleRect, restBubbleBlocked, restBubbleRect, type Slot,
 } from "./layout";
 
 interface Rect { x0: number; x1: number; y0: number; y1: number }
@@ -191,6 +191,37 @@ describe("reportBubbleRect", () => {
       for (const s of MANAGER_SLOTS) expect(overlaps(bowerRect(s, section), kingDaisRect(section))).toBe(false);
     });
   }
+});
+
+describe("restBubbleBlocked", () => {
+  it("아무도 국궁 중이 아니거나 자기 자신이 국궁 중이면 숨기지 않는다", () => {
+    const sec = { w: 1280, h: 632 };
+    for (const s of MANAGER_SLOTS) {
+      expect(restBubbleBlocked(s, undefined, box, sec)).toBe(false);
+      expect(restBubbleBlocked(s, s, box, sec)).toBe(false);
+    }
+  });
+
+  for (const section of SECTIONS) {
+    it(`${section.w}×${section.h}: 숨기지 않은 제자리 말풍선은 국궁 말풍선과 겹치지 않는다`, () => {
+      const fx = 0.5 * section.w, fy = 0.45 * section.h + 1.1 * box.h;
+      for (const rep of MANAGER_SLOTS) {
+        const b = reportBubbleRect(rep, box, section);
+        const rb = { x0: fx + b.x0, x1: fx + b.x1, y0: fy + b.y0, y1: fy + b.y1 };
+        for (const s of MANAGER_SLOTS.filter((o) => o.name !== rep.name)) {
+          if (!restBubbleBlocked(s, rep, box, section)) expect(overlaps(rb, restBubbleRect(s, box, section))).toBe(false);
+        }
+      }
+    });
+  }
+
+  it("1280×632 실측 겹침: 장영실 국궁 ↔ 이순신, 정약용 국궁 ↔ 정도전 말풍선만 숨긴다", () => {
+    const sec = { w: 1280, h: 632 };
+    const hidden = MANAGER_SLOTS.flatMap((rep) =>
+      MANAGER_SLOTS.filter((s) => restBubbleBlocked(s, rep, box, sec)).map((s) => `${rep.name}>${s.name}`),
+    );
+    expect(hidden.sort()).toEqual(["ideator-yagyong>planner-dojeon", "implementer-yeongsil>reviewer-sunsin"]);
+  });
 });
 
 describe("LABEL_PILL", () => {
