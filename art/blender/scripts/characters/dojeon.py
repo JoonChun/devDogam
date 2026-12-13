@@ -26,6 +26,8 @@ import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import scene_common as sc  # noqa: E402
+from characters._common import build_face, cylinder, lathe, tube, uv_sphere  # noqa: E402
+from characters._common import mesh as _mesh  # noqa: E402
 
 NAME = "planner-dojeon"
 FACING = "right"
@@ -49,152 +51,6 @@ Z = {"arm_back": 5, "body": 10, "belt": 12, "arm_back_cuff": 15, "head": 20, "bl
 
 # 몸통 단면 타원(앞뒤 납작)
 BODY_RY = 0.80
-
-
-# ── 기하 도우미 ─────────────────────────────────────────
-def _mesh(coll, name, verts, faces, hexc, mat_name, smooth=True, marks=()):
-    me = bpy.data.meshes.new(name)
-    me.from_pydata([tuple(v) for v in verts], [], faces)
-    me.update()
-    if marks:
-        att = me.attributes.new("freestyle_edge", "BOOLEAN", "EDGE")
-        want = {tuple(sorted(e)) for e in marks}
-        for k, e in enumerate(me.edges):
-            if tuple(sorted(e.vertices)) in want:
-                att.data[k].value = True
-    ob = bpy.data.objects.new(name, me)
-    coll.objects.link(ob)
-    me.materials.append(sc.flat(mat_name, hexc))
-    for poly in me.polygons:
-        poly.use_smooth = (len(poly.vertices) == 4) if smooth == "sides" else bool(smooth)
-    return ob
-
-
-def uv_sphere(center, radius, scale=(1, 1, 1), seg=64, rings=32, rot=None):
-    """UV 구(극점 정점 1개 — 복제하면 Freestyle 이 테두리로 본다). rot = 3x3 Matrix(스케일 뒤 회전)."""
-    verts, faces = [(0.0, 0.0, 1.0)], []
-    for i in range(1, rings):
-        th = math.pi * i / rings
-        for j in range(seg):
-            ph = 2 * math.pi * j / seg
-            verts.append((math.sin(th) * math.cos(ph), math.sin(th) * math.sin(ph), math.cos(th)))
-    verts.append((0.0, 0.0, -1.0))
-    south = len(verts) - 1
-
-    def idx(i, j):
-        return 0 if i == 0 else south if i == rings else 1 + (i - 1) * seg + j % seg
-
-    for i in range(rings):
-        for j in range(seg):
-            if i == 0:
-                faces.append((0, idx(1, j + 1), idx(1, j)))
-            elif i == rings - 1:
-                faces.append((idx(i, j), idx(i, j + 1), south))
-            else:
-                faces.append((idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j)))
-    out = []
-    for x, y, z in verts:
-        v = Vector((radius * scale[0] * x, radius * scale[1] * y, radius * scale[2] * z))
-        if rot is not None:
-            v = rot @ v
-        out.append(Vector(center) + v)
-    return out, faces
-
-
-def lathe(profile, seg=72, ry=1.0, cap_bottom=True, cap_top=True):
-    """profile = [(z, r)] 아래→위. 단면 = 타원(x 반지름 r, y 반지름 r*ry). 각도 0 = 앞(-Y).
-    반환 verts, faces, ring(i, j) → 정점 번호."""
-    verts, faces = [], []
-    for z, r in profile:
-        for j in range(seg):
-            a = 2 * math.pi * j / seg
-            verts.append(Vector((r * math.sin(a), -r * ry * math.cos(a), z)))
-    n = len(profile)
-
-    def ring(i, j):
-        return i * seg + j % seg
-
-    for i in range(n - 1):
-        for j in range(seg):
-            faces.append((ring(i, j), ring(i, j + 1), ring(i + 1, j + 1), ring(i + 1, j)))
-    if cap_bottom:
-        faces.append(tuple(ring(0, j) for j in reversed(range(seg))))
-    if cap_top:
-        faces.append(tuple(ring(n - 1, j) for j in range(seg)))
-    return verts, faces, ring
-
-
-def _catmull(pts, n):
-    """Catmull-Rom 곡선 위 n 개 점(끝점 포함)."""
-    P = [pts[0] + (pts[0] - pts[1])] + list(pts) + [pts[-1] + (pts[-1] - pts[-2])]
-    out = []
-    segs = len(pts) - 1
-    for k in range(n):
-        u = k / (n - 1) * segs
-        i = min(int(u), segs - 1)
-        t = u - i
-        p0, p1, p2, p3 = P[i], P[i + 1], P[i + 2], P[i + 3]
-        out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
-                          + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t))
-    return out
-
-
-def tube(path, radii, n=24, seg=40, cap_start=True, cap_end=True, round_start=False):
-    """path(제어점) 를 따라가는 원 단면 튜브. radii(t) → 반지름, t = 시작점부터의 길이 비율(0..1). 끝은 평면 뚜껑.
-    round_start: 시작을 반구로 둥글린다 — path[0] 뒤로 시작 반지름 r0 만큼 늘이고, 처음 r0 구간의 반지름을
-    r0·sqrt(1-((r0-d)/r0)²) 로 줄인다. 따로 붙인 캡 구와 달리 튜브와 한 겹의 매끈한 면이라
-    이음매의 오목한 꺾임과 그 안쪽 실루엣 선 토막이 생기지 않는다(Task 14 리뷰 2)."""
-    ctrl = [Vector(p) for p in path]
-    r0 = radii(0.0)
-    if round_start:
-        ctrl = [ctrl[0] - (ctrl[1] - ctrl[0]).normalized() * r0] + ctrl
-    pts = _catmull(ctrl, n)
-    dist = [0.0]
-    for k in range(1, n):
-        dist.append(dist[-1] + (pts[k] - pts[k - 1]).length)
-    total = dist[-1]
-    lead = dist[min(range(n), key=lambda k: abs(dist[k] - r0))] if round_start else 0.0
-    verts, faces = [], []
-    prev_n = None
-    for k, p in enumerate(pts):
-        d = (pts[min(k + 1, n - 1)] - pts[max(k - 1, 0)]).normalized()
-        if prev_n is None:
-            ref = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
-            nrm = d.cross(ref).normalized()
-        else:  # 평행 이동 프레임(비틀림 없음)
-            nrm = (prev_n - d * prev_n.dot(d)).normalized()
-        prev_n = nrm
-        bin_ = d.cross(nrm).normalized()
-        if round_start and dist[k] < r0:
-            r = r0 * math.sqrt(max(0.0004, 1.0 - ((r0 - dist[k]) / r0) ** 2))
-        else:
-            r = radii(max(0.0, dist[k] - lead) / max(1e-9, total - lead))
-        for j in range(seg):
-            a = 2 * math.pi * j / seg
-            verts.append(p + (nrm * math.cos(a) + bin_ * math.sin(a)) * r)
-    for k in range(n - 1):
-        for j in range(seg):
-            a, b = k * seg + j, k * seg + (j + 1) % seg
-            faces.append((a, b, b + seg, a + seg))
-    if cap_start:
-        faces.append(tuple(reversed(range(seg))))
-    if cap_end:
-        faces.append(tuple(range((n - 1) * seg, n * seg)))
-    return verts, faces, pts
-
-
-def cylinder(center, axis, radius, half_len, seg=40):
-    axis = Vector(axis).normalized()
-    rot = axis.to_track_quat("Z", "Y").to_matrix()
-    verts = []
-    for z in (-half_len, half_len):
-        for j in range(seg):
-            a = 2 * math.pi * j / seg
-            verts.append(Vector(center) + rot @ Vector((radius * math.cos(a), radius * math.sin(a), z)))
-    faces = [(j, (j + 1) % seg, seg + (j + 1) % seg, seg + j) for j in range(seg)]
-    faces.append(tuple(reversed(range(seg))))
-    faces.append(tuple(range(seg, 2 * seg)))
-    return verts, faces
 
 
 def build(collection):
@@ -421,53 +277,5 @@ def build(collection):
     ])
 
     # ── 얼굴(face_ink: Freestyle 제외, 그룹 head) ──────
-    face_coll = sc.face_ink_collection(bpy.context.scene)
-
-    def on_head(lon, lat, lift=1.012):
-        dvec = Vector((math.sin(lon) * math.cos(lat), -math.cos(lon) * math.cos(lat), math.sin(lat)))
-        dvec = yaw @ dvec
-        return HEAD_C + dvec * (HEAD_R * lift), dvec
-
-    def disc(name, lon, lat, rx, ry, hexc, mat_name, seg=32):
-        c, n = on_head(lon, lat, 1.006)
-        t1 = Vector((0, 0, 1)).cross(n).normalized()
-        t2 = n.cross(t1).normalized()
-        verts = [tuple(c)] + [tuple(c + t1 * (rx * math.cos(2 * math.pi * j / seg))
-                                    + t2 * (ry * math.sin(2 * math.pi * j / seg))) for j in range(seg)]
-        faces = [(0, j + 1, (j + 1) % seg + 1) for j in range(seg)]
-        ob = _mesh(face_coll, name, verts, faces, hexc, mat_name, smooth=False)
-        ob.parent = head  # head 의 월드 행렬 = 단위(대기 자세) → 점은 head 로컬 = 월드
-        return ob
-
-    def arc(lon0, lon1, lat0, lat1, sag, n=9):
-        pts = []
-        for k in range(n):
-            t = k / (n - 1)
-            lat = lat0 + (lat1 - lat0) * t - sag * 4 * t * (1 - t)
-            pts.append(on_head(lon0 + (lon1 - lon0) * t, lat, 1.016)[0])
-        return pts
-
-    EYE_LON, EYE_LAT = 0.36, -0.20
-    for s in (-1, 1):
-        lon = s * EYE_LON
-        sc.register_part(disc(f"eye_open{s:+d}", lon, EYE_LAT, 0.046, 0.068, sc.INK, "ink"),
-                         "eyes_open", "head", Z["eyes_open"], role="eyes-open")
-        sc.register_part(sc.ink_curve(f"eye_closed{s:+d}", arc(lon - 0.085, lon + 0.085, EYE_LAT - 0.01,
-                                                                EYE_LAT - 0.01, 0.022), head, h_px),
-                         "eyes_closed", "head", Z["eyes_closed"], role="eyes-closed")
-        sc.register_part(sc.ink_curve(f"eye_happy{s:+d}", arc(lon - 0.095, lon + 0.095, EYE_LAT - 0.03,
-                                                               EYE_LAT - 0.03, -0.05), head, h_px),
-                         "eyes_happy", "head", Z["eyes_happy"], role="eyes-happy")
-        # 눈썹: 거의 수평, 안쪽(코 쪽) 끝이 약간 낮다(결연·차분)
-        inner, outer = s * (EYE_LON - 0.15), s * (EYE_LON + 0.13)
-        sc.register_part(sc.ink_curve(f"brow{s:+d}", arc(inner, outer, 0.035, 0.0, 0.0, n=5), head, h_px),
-                         "brows", "head", Z["brows"])
-        sc.register_part(disc(f"blush{s:+d}", s * 0.64, -0.50, 0.085, 0.048, BLUSH, "blush"),
-                         "blush", "head", Z["blush"])
-    sc.register_part(sc.ink_curve("mouth", arc(-0.085, 0.085, -0.63, -0.63, 0.0, n=5), head, h_px),
-                     "mouth", "head", Z["mouth"], role="mouth")
-    sc.register_part(disc("mouth_open", 0.0, -0.63, 0.06, 0.038, sc.INK, "ink"),
-                     "mouth_open", "head", Z["mouth_open"], role="mouth-open")
-    sc.register_part(sc.ink_curve("nose", [on_head(0.035, -0.37, 1.016)[0], on_head(-0.01, -0.46, 1.016)[0]],
-                                  head, h_px), "head", "head", Z["head"])
+    build_face(head, HEAD_C, HEAD_R, yaw, Z, h_px, BLUSH)
     return root

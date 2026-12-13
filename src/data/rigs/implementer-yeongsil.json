@@ -1,0 +1,132 @@
+{
+  "name": "implementer-yeongsil",
+  "facing": "left",
+  "canvas": {
+    "w": 256,
+    "h": 256
+  },
+  "display": {
+    "w": 128,
+    "h": 128
+  },
+  "pivots": {
+    "armBack": [
+      99.79,
+      171.17
+    ],
+    "armFront": [
+      149.71,
+      176.04
+    ],
+    "body": [
+      123.37,
+      242.17
+    ],
+    "head": [
+      121.99,
+      166.21
+    ],
+    "prop": [
+      133.52,
+      205.11
+    ]
+  },
+  "parts": [
+    {
+      "id": "arm_back",
+      "src": "/characters/implementer-yeongsil/parts/arm_back.webp",
+      "z": 5,
+      "group": "armBack"
+    },
+    {
+      "id": "body",
+      "src": "/characters/implementer-yeongsil/parts/body.webp",
+      "z": 10,
+      "group": "body"
+    },
+    {
+      "id": "belt",
+      "src": "/characters/implementer-yeongsil/parts/belt.webp",
+      "z": 12,
+      "group": "body"
+    },
+    {
+      "id": "arm_back_cuff",
+      "src": "/characters/implementer-yeongsil/parts/arm_back_cuff.webp",
+      "z": 15,
+      "group": "armBack"
+    },
+    {
+      "id": "head",
+      "src": "/characters/implementer-yeongsil/parts/head.webp",
+      "z": 20,
+      "group": "head"
+    },
+    {
+      "id": "blush",
+      "src": "/characters/implementer-yeongsil/parts/blush.webp",
+      "z": 21,
+      "group": "head"
+    },
+    {
+      "id": "eyes_open",
+      "src": "/characters/implementer-yeongsil/parts/eyes_open.webp",
+      "z": 22,
+      "group": "head",
+      "role": "eyes-open"
+    },
+    {
+      "id": "eyes_closed",
+      "src": "/characters/implementer-yeongsil/parts/eyes_closed.webp",
+      "z": 23,
+      "group": "head",
+      "role": "eyes-closed"
+    },
+    {
+      "id": "eyes_happy",
+      "src": "/characters/implementer-yeongsil/parts/eyes_happy.webp",
+      "z": 24,
+      "group": "head",
+      "role": "eyes-happy"
+    },
+    {
+      "id": "brows",
+      "src": "/characters/implementer-yeongsil/parts/brows.webp",
+      "z": 25,
+      "group": "head"
+    },
+    {
+      "id": "mouth",
+      "src": "/characters/implementer-yeongsil/parts/mouth.webp",
+      "z": 26,
+      "group": "head",
+      "role": "mouth"
+    },
+    {
+      "id": "mouth_open",
+      "src": "/characters/implementer-yeongsil/parts/mouth_open.webp",
+      "z": 27,
+      "group": "head",
+      "role": "mouth-open"
+    },
+    {
+      "id": "hat",
+      "src": "/characters/implementer-yeongsil/parts/hat.webp",
+      "z": 30,
+      "group": "head"
+    },
+    {
+      "id": "arm_front",
+      "src": "/characters/implementer-yeongsil/parts/arm_front.webp",
+      "z": 40,
+      "group": "armFront"
+    },
+    {
+      "id": "angbu",
+      "src": "/characters/implementer-yeongsil/parts/angbu.webp",
+      "z": 45,
+      "group": "prop"
+    }
+  ],
+  "bow": null
+}

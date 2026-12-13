@@ -45,6 +45,12 @@ SHARE_MIN = 0.90
 # 인물별 body 파츠 색(단령·깃·먹선)
 BODY_COLORS = {
     "planner-dojeon": ["#2C5F8D", "#f4ecd8", "#1d1611"],
+    "implementer-yeongsil": ["#B8651E", "#f4ecd8", "#1d1611"],
+}
+# 외곽선 폭을 잴 때 '단령 외곽'으로 인정하는 채움색(첫째 = 몸통). 소매를 한 톤 짙게 칠한 인물은 소매색도 넣는다 —
+# 소매가 몸통 중간 줄의 실루엣이 되는데, 짙은 소매색은 먹↔몸통색 선분 근처라 몸통색만으로 재면 소매 전체를 먹으로 센다.
+OUTLINE_FILLS = {
+    "implementer-yeongsil": ["#B8651E", "#9e5619"],
 }
 INK = "#1d1611"
 
@@ -125,35 +131,47 @@ def style_metrics(name, meta, imgs, preview):
     mid = (by0 + by1) // 2
     lo, hi = target * (1 - LINE_TOL), target * (1 + LINE_TOL)
     pa = np.asarray(preview).astype(float)
-    f_rgb = np.array([int(fill[i:i + 2], 16) for i in (1, 3, 5)], float)
     k_rgb = np.array([int(INK[i:i + 2], 16) for i in (1, 3, 5)], float)
 
+    fills = OUTLINE_FILLS.get(name, [fill])
+    f_rgbs = [np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], float) for h in fills]
+
     def robe_edge(row, side):
+        """이 줄의 바깥 끝이 단령(몸통·소매) 외곽선이면 그 채움색 hex, 아니면 None. 바깥에서 처음 만나는 채움색
+        (α255·오차 0, fills 중 하나)까지 지나는 픽셀이 모두 먹↔그 채움색 섞임이어야 한다."""
         line = pa[row] if side == "left" else pa[row][::-1]
-        seg = k_rgb - f_rgb
-        seen_ink = False
-        for px in line:
+        for k, px in enumerate(line):
             if px[3] == 0:
                 continue
-            if px[3] == 255 and np.array_equal(px[:3], f_rgb):
-                return seen_ink
-            t = np.clip(np.dot(px[:3] - f_rgb, seg) / np.dot(seg, seg), 0, 1)
-            if np.linalg.norm(px[:3] - (f_rgb + t * seg)) > 16:
-                return False
-            seen_ink = True
-        return False
+            hit = next((i for i, f in enumerate(f_rgbs) if px[3] == 255 and np.array_equal(px[:3], f)), None)
+            if hit is None:
+                continue
+            f_rgb = f_rgbs[hit]
+            seg = k_rgb - f_rgb
+            prior = [q for q in line[:k] if q[3] > 0]
+            if not prior:
+                return None
+            for q in prior:
+                t = np.clip(np.dot(q[:3] - f_rgb, seg) / np.dot(seg, seg), 0, 1)
+                if np.linalg.norm(q[:3] - (f_rgb + t * seg)) > 16:
+                    return None
+            return fills[hit]
+        return None
 
     order = [mid + d for k in range(0, 25) for d in ((0,) if k == 0 else (-k, k))]
     for side in ("left", "right"):
-        rows = sorted([r for r in order if robe_edge(r, side)][:5])
-        if len(rows) < 5:
+        picked = [(r, robe_edge(r, side)) for r in order]
+        picked = sorted([(r, f) for r, f in picked if f is not None][:5])
+        if len(picked) < 5:
             errs.append(f"outline {side}: fewer than 5 robe-edge rows within ±24 of {mid}")
             continue
-        raw = [round(outline_width(preview, r, side, fill), 3) for r in rows]
-        ws = [ink_outline_width(preview, r, side, fill) for r in rows]
+        rows = [r for r, _ in picked]
+        raw = [round(outline_width(preview, r, side, f), 3) for r, f in picked]
+        ws = [ink_outline_width(preview, r, side, f) for r, f in picked]
         w = sum(ws) / len(ws)
         ok = lo <= w <= hi
-        log(f"STYLE outline body_mid={mid} rows={rows} side={side} ink_weighted={[round(x, 3) for x in ws]} "
+        log(f"STYLE outline body_mid={mid} rows={rows} side={side} fills={[f for _, f in picked]} "
+            f"ink_weighted={[round(x, 3) for x in ws]} "
             f"mean={w:.3f}px target={target:.3f} range=[{lo:.3f},{hi:.3f}] {'ok' if ok else 'FAIL'} "
             f"(info rigkit.outline_width={raw})")
         if not ok:
