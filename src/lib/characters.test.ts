@@ -54,6 +54,10 @@ describe("characters — 기본 서브에이전트 별칭", () => {
     expect(resolveAgentName("Explore")).toBe("research-jeja");
   });
 
+  it("workflow-subagent → 장영실 (실제 훅 데이터에 나오는 이름)", () => {
+    expect(resolveAgentName("workflow-subagent")).toBe("implementer-yeongsil");
+  });
+
   it("기존 캐릭터 이름·모르는 이름은 그대로", () => {
     expect(resolveAgentName("reviewer-sunsin")).toBe("reviewer-sunsin");
     expect(resolveAgentName("some-custom-agent")).toBe("some-custom-agent");

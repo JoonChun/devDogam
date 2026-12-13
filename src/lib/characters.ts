@@ -190,6 +190,8 @@ export const AGENT_ALIASES: Record<string, string> = {
   "fork": "implementer-yeongsil",
   "claude-code-guide": "research-jeja",
   "statusline-setup": "infra-tomok",
+  // Workflow 도구의 작업자 — 실제 일을 하므로 구현 쪽
+  "workflow-subagent": "implementer-yeongsil",
 };
 
 export function resolveAgentName(agentName: string): string {
