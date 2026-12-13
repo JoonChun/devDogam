@@ -291,6 +291,18 @@ describe("world reducer ② — 시간·카펫·숨은 탭·리셋·mock", () =>
     expect(w.carpet).toMatchObject({ owner: null, queue: [] });
   });
 
+  it("30분 상한 경계: tick 이 정확히 t0+30분(nextDeadline)이면 제거 → busy 0, idle, 국궁 없음, nextDeadline null", () => {
+    const start = ev("agent_start","planner-dojeon",{agentId:"p1"});
+    const w1 = reduce(reduce(createWorld(t0), start), tick(SUMMON_MS));
+    expect(nextDeadline(w1)).toBe(t0 + ACTIVE_SAFETY_CAP_MS);
+    const { w, bows } = run([start, tick(ACTIVE_SAFETY_CAP_MS)]);
+    expect(busy(w,"planner-dojeon")).toBe(0);
+    expect(w.managers["planner-dojeon"].body).toBe("idle");
+    expect(bows).toEqual([]);
+    expect(w.carpet).toMatchObject({ owner: null, queue: [] });
+    expect(nextDeadline(w)).toBeNull();
+  });
+
   it("이미 report 중인 매니저의 새 요청은 현재 국궁이 끝난 뒤 처리", () => {
     const inputs: WorldInput[] = [ev("agent_start","reviewer-sunsin",{agentId:"r1"}),
       ev("agent_end","reviewer-sunsin",{agentId:"r1",at:100}),

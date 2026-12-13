@@ -3,6 +3,7 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useEventStore, selectLatestMessages, selectActiveDojesByManager } from "./eventStore";
+import { ACTIVE_SAFETY_CAP_MS } from "@/lib/rig/constants";
 
 // Zustand store 는 모듈 싱글턴이므로 각 테스트 전 초기화
 beforeEach(() => {
@@ -164,7 +165,7 @@ describe("selectActiveDojesByManager selector", () => {
 });
 
 describe("eventStore — stale 도제 lazy cleanup (BACKLOG-J)", () => {
-  it("5분 경과 도제: activeDojes, dojeLastSeen 모두 제거됨", () => {
+  it("30분(ACTIVE_SAFETY_CAP_MS) 경과 도제: activeDojes, dojeLastSeen 모두 제거됨", () => {
     vi.useFakeTimers();
 
     const { addEvent } = useEventStore.getState();
@@ -173,8 +174,8 @@ describe("eventStore — stale 도제 lazy cleanup (BACKLOG-J)", () => {
     // planning-hojo agent_start → dojeLastSeen 기록
     addEvent(makeEvent("agent_start", "planning-hojo"));
 
-    // 5분 + 1초 경과
-    vi.advanceTimersByTime(5 * 60 * 1000 + 1000);
+    // 30분 + 1초 경과
+    vi.advanceTimersByTime(ACTIVE_SAFETY_CAP_MS + 1000);
 
     // 다음 addEvent 호출 시 lazy cleanup 실행
     addEvent(makeEvent("agent_message", "planner-dojeon", { message: "ping" }));
@@ -186,7 +187,7 @@ describe("eventStore — stale 도제 lazy cleanup (BACKLOG-J)", () => {
     vi.useRealTimers();
   });
 
-  it("5분 미만 도제: cleanup 제외, activeDojes에 잔류", () => {
+  it("30분 미만 도제(5분 넘음): cleanup 제외, activeDojes에 잔류", () => {
     vi.useFakeTimers();
 
     const { addEvent } = useEventStore.getState();
@@ -195,8 +196,8 @@ describe("eventStore — stale 도제 lazy cleanup (BACKLOG-J)", () => {
     // planning-hojo agent_start → dojeLastSeen 기록
     addEvent(makeEvent("agent_start", "planning-hojo"));
 
-    // 4분 59초 경과 (임계값 미만)
-    vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
+    // 29분 59초 경과 (임계값 미만, 예전 5분 기준은 넘음)
+    vi.advanceTimersByTime(ACTIVE_SAFETY_CAP_MS - 1000);
 
     // cleanup trigger
     addEvent(makeEvent("agent_message", "planner-dojeon", { message: "ping" }));
@@ -224,5 +225,49 @@ describe("eventStore — 기본 서브에이전트 별칭", () => {
     const { addEvent } = useEventStore.getState();
     addEvent(makeEvent("agent_start", "Explore"));
     expect(useEventStore.getState().activeDojes.has("research-jeja")).toBe(true);
+  });
+});
+
+describe("eventStore — 월드 드라이버용 필드 (Task 8)", () => {
+  it("lastEvent: addEvent 마다 해석된 이벤트로 새로 설정 (Explore → research-jeja)", () => {
+    const { addEvent } = useEventStore.getState();
+    expect(useEventStore.getState().lastEvent).toBeNull();
+    addEvent(makeEvent("agent_start", "Explore", { agentId: "x1" }));
+    const first = useEventStore.getState().lastEvent;
+    expect(first?.agentName).toBe("research-jeja");
+    expect(first?.agentId).toBe("x1");
+    addEvent(makeEvent("agent_end", "Explore", { agentId: "x1" }));
+    const second = useEventStore.getState().lastEvent;
+    expect(second).not.toBe(first);
+    expect(second?.type).toBe("agent_end");
+    expect(second?.agentName).toBe("research-jeja");
+  });
+
+  it("connectionEpoch: setConnected(true) 마다 +1, false 는 그대로", () => {
+    const { setConnected } = useEventStore.getState();
+    expect(useEventStore.getState().connectionEpoch).toBe(0);
+    setConnected(true);
+    expect(useEventStore.getState().connectionEpoch).toBe(1);
+    setConnected(false);
+    expect(useEventStore.getState().connectionEpoch).toBe(1);
+    setConnected(true);
+    setConnected(true);
+    expect(useEventStore.getState().connectionEpoch).toBe(3);
+    expect(useEventStore.getState().isConnected).toBe(true);
+  });
+
+  it("resetActive: activeManagers·activeDojes·dojeLastSeen 비움, events·lastEvent 는 유지", () => {
+    const { addEvent } = useEventStore.getState();
+    addEvent(makeEvent("agent_start", "planner-dojeon"));
+    addEvent(makeEvent("agent_start", "planning-hojo"));
+    expect(useEventStore.getState().activeManagers.size).toBeGreaterThan(0);
+    expect(useEventStore.getState().activeDojes.size).toBeGreaterThan(0);
+    useEventStore.getState().resetActive();
+    const s = useEventStore.getState();
+    expect(s.activeManagers.size).toBe(0);
+    expect(s.activeDojes.size).toBe(0);
+    expect(s.dojeLastSeen.size).toBe(0);
+    expect(s.events).toHaveLength(2);
+    expect(s.lastEvent?.agentName).toBe("planning-hojo");
   });
 });

@@ -159,7 +159,7 @@ function onTick(w: World, now: number): World {
   let pruned = false;
   const running: World["running"] = {};
   for (const [name, list] of Object.entries(next.running)) {
-    const kept = list.filter((e) => now - e.at <= ACTIVE_SAFETY_CAP_MS);
+    const kept = list.filter((e) => now - e.at < ACTIVE_SAFETY_CAP_MS); // nextDeadline(at+상한) 에 깬 tick 이 제거하도록 경계 포함
     if (kept.length !== list.length) pruned = true;
     running[name] = kept;
   }
