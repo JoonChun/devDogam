@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CHARACTERS } from "@/lib/characters";
 import {
   DOJE_H, DOJE_W, KING_LABEL_H, LABEL_H, LABEL_PILL, MANAGER_SLOTS,
-  carpetTarget, dojeCluster, kingDaisRect, managerZ, reportBubbleRect, restBubbleBlocked, restBubbleRect, type Slot,
+  STAGE_MIN_W, bowFeetY, carpetTarget, dojeCluster, kingDaisRect, managerZ, reportBubbleRect, restBubbleBlocked, restBubbleRect,
+  stageOf, type Slot,
 } from "./layout";
 
 interface Rect { x0: number; x1: number; y0: number; y1: number }
@@ -86,7 +87,15 @@ describe("managerZ", () => {
 });
 
 // ── Task 10b: 도제 클러스터·국궁 말풍선·라벨 알약 ───────────────────────────────
-const SECTIONS = [{ w: 1280, h: 640 }, { w: 1280, h: 632 }, { w: 1366, h: 600 }];
+// 실제 섹션 크기. 1280×800·1366×768 창은 브라우저 크롬을 뺀 실제 섹션 높이(≈521·≈489).
+// 좁은 폭(<STAGE_MIN_W)은 캐릭터 층을 STAGE_MIN_W 설계 폭으로 배치하고 축소하므로,
+// 검사는 설계 좌표(stageOf)에서 한다 — 축소는 겹침·포함 관계를 보존한다.
+const REAL_SECTIONS = [
+  { w: 1280, h: 640 }, { w: 1280, h: 632 }, { w: 1366, h: 600 },
+  { w: 1280, h: 521 }, { w: 1366, h: 489 },
+  { w: 1024, h: 560 }, { w: 900, h: 520 }, { w: 768, h: 500 },
+];
+const SECTIONS = REAL_SECTIONS.map((r) => { const st = stageOf(r); return { w: st.w, h: st.h }; });
 type Sec = { w: number; h: number };
 const managerRect = (o: Slot, section: Sec): Rect => {
   const ox = o.left * section.w, oy = o.top * section.h;
@@ -103,7 +112,7 @@ const bowerRect = (s: Slot, section: Sec): Rect => {
 /** 도제 i 의 섹션 좌표 사각형(발끝 기준 오프셋을 더함) */
 const dojeRects = (s: Slot, count: number, section: Sec): Rect[] => {
   const fx = s.left * section.w, fy = s.top * section.h;
-  return dojeCluster(s, count, box).map((d) => ({
+  return dojeCluster(s, count, box, section).map((d) => ({
     x0: fx + d.cx - DOJE_W / 2, x1: fx + d.cx + DOJE_W / 2, y0: fy + d.top, y1: fy + d.top + DOJE_H,
   }));
 };
@@ -117,13 +126,14 @@ describe("dojeCluster", () => {
   });
 
   it("앞줄은 박스 옆 열(0·1번 중앙 쪽, 2·3번 가장자리 쪽, 바닥=발끝선), 뒷줄은 라벨 아래 한 줄", () => {
-    const f = dojeCluster(slot("implementer-yeongsil"), 4, box);
+    const sec = { w: 1280, h: 640 };
+    const f = dojeCluster(slot("implementer-yeongsil"), 4, box, sec);
     expect(f[0].cx).toBeLessThan(-box.w / 2); // right 매니저 → 중앙 쪽 = 왼쪽
     expect(f[1].cx).toBe(f[0].cx);
     expect(f[2].cx).toBe(-f[0].cx);
     expect([f[0].top + DOJE_H, f[2].top + DOJE_H]).toEqual([0, 0]);
     expect(f[1].top).toBe(-2 * DOJE_H);
-    const b = dojeCluster(slot("planner-dojeon"), 3, box);
+    const b = dojeCluster(slot("planner-dojeon"), 3, box, sec);
     expect(b.every((d) => d.top >= LABEL_H)).toBe(true);
     expect(b[1].cx - b[0].cx).toBe(DOJE_W);
   });
@@ -156,6 +166,41 @@ describe("dojeCluster", () => {
   }
 });
 
+describe("stageOf", () => {
+  it("STAGE_MIN_W 이상은 축소 없음(1280·1366 결과 그대로)", () => {
+    for (const r of [{ w: 1280, h: 640 }, { w: 1366, h: 489 }, { w: STAGE_MIN_W, h: 500 }]) {
+      expect(stageOf(r)).toEqual({ w: r.w, h: r.h, scale: 1 });
+    }
+  });
+
+  it("좁은 폭은 설계 폭 STAGE_MIN_W 로 배치하고 같은 비율로 축소(높이도 같은 비율)", () => {
+    for (const r of [{ w: 1024, h: 560 }, { w: 900, h: 520 }, { w: 768, h: 500 }]) {
+      const st = stageOf(r);
+      expect(st.w).toBe(STAGE_MIN_W);
+      expect(st.scale).toBeCloseTo(r.w / STAGE_MIN_W);
+      expect(st.w * st.scale).toBeCloseTo(r.w);
+      expect(st.h * st.scale).toBeCloseTo(r.h);
+    }
+  });
+
+  it("설계 좌표의 단상 막대를 축소하면 실제 섹션의 단상 막대(배경 SVG)와 같다", () => {
+    const r = { w: 900, h: 520 };
+    const st = stageOf(r);
+    const a = kingDaisRect(st), b = kingDaisRect(r);
+    for (const k of ["x0", "x1", "y0", "y1"] as const) expect(a[k] * st.scale).toBeCloseTo(b[k]);
+  });
+});
+
+describe("기존 크기(1280×640·1280×632·1366×600) 결과 그대로", () => {
+  for (const sec of [{ w: 1280, h: 640 }, { w: 1280, h: 632 }, { w: 1366, h: 600 }]) {
+    it(`${sec.w}×${sec.h}: 국궁 발끝 = 0.45H+1.1×box.h, 뒷줄 클러스터는 중앙 쪽 24px 밀림`, () => {
+      expect(bowFeetY(box, sec)).toBeCloseTo(0.45 * sec.h + 1.1 * box.h);
+      expect(dojeCluster(slot("planner-dojeon"), 3, box, sec).map((d) => d.cx)).toEqual([-74 + 24, 24, 74 + 24]);
+      expect(dojeCluster(slot("reviewer-sunsin"), 3, box, sec).map((d) => d.cx)).toEqual([-74 - 24, -24, 74 - 24]);
+    });
+  }
+});
+
 describe("kingDaisRect", () => {
   it("1280×632 에서 단상 막대 ≈ x 535~745 (slice 확대 1.28)", () => {
     const d = kingDaisRect({ w: 1280, h: 632 });
@@ -174,7 +219,7 @@ describe("reportBubbleRect", () => {
   for (const section of SECTIONS) {
     it(`${section.w}×${section.h}: 국궁 말풍선이 임금·단상 막대·국궁 박스·제자리 3명과 겹치지 않음`, () => {
       for (const s of MANAGER_SLOTS) {
-        const fx = 0.5 * section.w, fy = 0.45 * section.h + 1.1 * box.h;
+        const fx = 0.5 * section.w, fy = bowFeetY(box, section);
         const b = reportBubbleRect(s, box, section);
         const rect = { x0: fx + b.x0, x1: fx + b.x1, y0: fy + b.y0, y1: fy + b.y1 };
         expect(overlaps(rect, kingRect(section))).toBe(false);
@@ -204,7 +249,7 @@ describe("restBubbleBlocked", () => {
 
   for (const section of SECTIONS) {
     it(`${section.w}×${section.h}: 숨기지 않은 제자리 말풍선은 국궁 말풍선과 겹치지 않는다`, () => {
-      const fx = 0.5 * section.w, fy = 0.45 * section.h + 1.1 * box.h;
+      const fx = 0.5 * section.w, fy = bowFeetY(box, section);
       for (const rep of MANAGER_SLOTS) {
         const b = reportBubbleRect(rep, box, section);
         const rb = { x0: fx + b.x0, x1: fx + b.x1, y0: fy + b.y0, y1: fy + b.y1 };

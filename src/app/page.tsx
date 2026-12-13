@@ -11,7 +11,7 @@ import { useEventStore } from "@/stores/eventStore";
 import { useWorldStore } from "@/stores/worldStore";
 import { useWorldDriver } from "@/lib/rig/useWorldDriver";
 import { busy, activeDojes } from "@/lib/rig/world";
-import { MANAGER_SLOTS, managerZ, restBubbleBlocked } from "@/lib/rig/layout";
+import { MANAGER_SLOTS, managerZ, restBubbleBlocked, stageOf } from "@/lib/rig/layout";
 import { DISPLAY_BOX } from "@/lib/rig/constants";
 import { CHARACTERS } from "@/lib/characters";
 import { createEventStream } from "@/lib/eventStream";
@@ -89,6 +89,8 @@ export default function Page() {
     ? undefined
     : MANAGER_SLOTS.find((slot) => world.managers[slot.name].body === "report");
   const isActive = busyByManager.some((b) => b > 0);
+  /** 캐릭터 층 설계 크기 — 좁은 섹션은 STAGE_MIN_W 로 배치하고 scale 로 줄인다(겹침·잘림 방지) */
+  const stage = stageOf(section);
   const taskTitle =
     currentTask?.title ??
     (isActive ? "사건 진행 중…" : "대기 중");
@@ -169,6 +171,16 @@ export default function Page() {
         {/* 일월오봉도 배경 (z:0) */}
         <IlwolObongdo />
 
+        {/* 캐릭터 층 — 섹션이 좁으면 설계 폭(stage.w)으로 배치하고 왼쪽 위 기준으로 축소.
+            배경 단상은 같은 비율로 맞물린다(layout.stageOf). 넓으면 transform 없음(그대로). */}
+        <div
+          className="absolute left-0 top-0"
+          style={{
+            width: stage.w,
+            height: stage.h,
+            ...(stage.scale !== 1 && { transform: `scale(${stage.scale})`, transformOrigin: "0 0" }),
+          }}
+        >
         {/* 임금 (z:20) — v2.2: top 45%, 옥좌 단상 윗면(SVG y≈240~280) 정합, translate(-50%,-100%) */}
         <div
           className="absolute"
@@ -184,7 +196,7 @@ export default function Page() {
         {MANAGER_SLOTS.map((slot, i) => {
           const state = world.managers[slot.name];
           // 국궁 말풍선과 같은 자리에 오는 제자리 말풍선은 국궁 동안만 숨긴다(layout.restBubbleBlocked)
-          const hideBubble = restBubbleBlocked(slot, reporter, DISPLAY_BOX, section);
+          const hideBubble = restBubbleBlocked(slot, reporter, DISPLAY_BOX, stage);
           return (
             <div
               key={slot.name}
@@ -202,11 +214,12 @@ export default function Page() {
                 busy={busyByManager[i]}
                 dojes={activeDojes(world, slot.name)}
                 message={hideBubble ? undefined : managerBubbles[slot.name]}
-                section={section}
+                section={stage}
               />
             </div>
           );
         })}
+        </div>
 
         {/* 숨김 aria-live — 스크린리더 말풍선 전달 */}
         <div className="sr-only" aria-live="polite">

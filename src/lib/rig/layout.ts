@@ -20,9 +20,19 @@ export const KING_LABEL_H = 36;
 /** 임금 발끝 y 비율(page.tsx 임금 래퍼 top 45%) */
 const KING_FEET = 0.45;
 
+/** 국궁 박스와 단상 막대 사이 틈 */
+const BOW_DAIS_GAP = 2;
+
 /**
- * 국궁 때 서는 곳까지의 이동량(px). 서는 곳 = 카펫 중앙선(x = 0.5W),
- * 발끝 y = 0.45H + 1.1×box.h(임금 발끝 아래).
+ * 국궁 자리 발끝 y(섹션 px) = 0.45H + 1.1×box.h(임금 발끝 아래). 세로로 긴 섹션(가로세로비 < 약 1.8)에서는
+ * 배경 단상 막대가 그보다 아래로 내려오므로, 박스 윗변이 단상 아래에 오도록 그만큼 내린다.
+ */
+export function bowFeetY(box: { w: number; h: number }, section: { w: number; h: number }): number {
+  return Math.max(KING_FEET * section.h + 1.1 * box.h, kingDaisRect(section).y1 + BOW_DAIS_GAP + box.h);
+}
+
+/**
+ * 국궁 때 서는 곳까지의 이동량(px). 서는 곳 = 카펫 중앙선(x = 0.5W), 발끝 y = bowFeetY.
  */
 export function carpetTarget(
   slot: Slot,
@@ -31,7 +41,7 @@ export function carpetTarget(
 ): { dx: number; dy: number } {
   return {
     dx: 0.5 * section.w - slot.left * section.w,
-    dy: KING_FEET * section.h + 1.1 * box.h - slot.top * section.h,
+    dy: bowFeetY(box, section) - slot.top * section.h,
   };
 }
 
@@ -58,13 +68,39 @@ const DOJE_SIDE_GAP = 4;
 const BACK_ROW_SHIFT = 24;
 /** 뒷줄 클러스터 위쪽 = 라벨 아래 + 틈 */
 const BACK_ROW_GAP = 2;
+/** 뒷줄 클러스터와 국궁 박스 사이 가로 틈 */
+const BACK_ROW_BOW_GAP = 2;
+
+// ── 좁은 화면: 캐릭터 층 축소 ─────────────────────────────────────────────────
+// 박스·도제·라벨은 px 고정이라 섹션 폭이 좁으면 클러스터끼리 겹치고 가장자리 열이 잘린다.
+// 섹션 폭이 STAGE_MIN_W 보다 좁으면 캐릭터 층(임금·매니저·도제·말풍선)을 설계 폭 STAGE_MIN_W,
+// 같은 가로세로비의 설계 높이로 배치하고 scale(실제 폭/설계 폭)으로 줄인다. 넓으면 그대로(scale 1).
+
+/** 겹침·잘림 없이 배치되는 최소 설계 폭(px) */
+export const STAGE_MIN_W = 1152;
+
+/** 캐릭터 층의 설계 크기와 축소 비율 */
+export function stageOf(section: { w: number; h: number }): { w: number; h: number; scale: number } {
+  if (section.w >= STAGE_MIN_W) return { w: section.w, h: section.h, scale: 1 };
+  const scale = section.w / STAGE_MIN_W;
+  return { w: STAGE_MIN_W, h: section.h / scale, scale };
+}
 
 export function isFrontRow(slot: Slot): boolean {
   return slot.top >= 0.8;
 }
 
-/** 도제 i 의 가운데 x 와 위쪽 y (발끝 기준 px) */
-export function dojeCluster(slot: Slot, count: number, box: { w: number; h: number }): { cx: number; top: number }[] {
+/**
+ * 도제 i 의 가운데 x 와 위쪽 y (발끝 기준 px).
+ * 뒷줄: 섹션이 낮아(1280×521 등) 국궁 박스 아래쪽이 클러스터 높이까지 내려오면, 클러스터의 중앙 쪽 끝이
+ * 국궁 박스(카펫 중앙선 ± box.w/2)를 넘지 않게 BACK_ROW_SHIFT 를 줄인다(넉넉한 높이에서는 그대로).
+ */
+export function dojeCluster(
+  slot: Slot,
+  count: number,
+  box: { w: number; h: number },
+  section: { w: number; h: number },
+): { cx: number; top: number }[] {
   const inward = slot.side === "left" ? 1 : -1; // 화면 중앙 쪽
   if (isFrontRow(slot)) {
     const side = box.w / 2 + DOJE_SIDE_GAP + DOJE_W / 2;
@@ -73,8 +109,16 @@ export function dojeCluster(slot: Slot, count: number, box: { w: number; h: numb
       top: -DOJE_H * (1 + (i % 2)),
     }));
   }
-  const start = (-(count - 1) * DOJE_W) / 2 + inward * BACK_ROW_SHIFT;
-  return Array.from({ length: count }, (_, i) => ({ cx: start + i * DOJE_W, top: LABEL_H + BACK_ROW_GAP }));
+  const top = LABEL_H + BACK_ROW_GAP;
+  let shift = BACK_ROW_SHIFT;
+  const bowBottom = bowFeetY(box, section) + LABEL_H - slot.top * section.h; // 발끝 기준
+  if (count > 0 && bowBottom > top) {
+    // 중앙 쪽 끝(발끝 기준) ≤ 국궁 박스 가장자리 - 틈 이 되도록 (inward 방향 거리로 계산)
+    const room = Math.abs(0.5 * section.w - slot.left * section.w) - box.w / 2 - BACK_ROW_BOW_GAP;
+    shift = Math.min(shift, room - (count * DOJE_W) / 2);
+  }
+  const start = (-(count - 1) * DOJE_W) / 2 + inward * shift;
+  return Array.from({ length: count }, (_, i) => ({ cx: start + i * DOJE_W, top }));
 }
 
 // ── 임금 단상 막대 (배경 SVG 의 옥좌 단상, Task 10b) ────────────────────────────
@@ -118,7 +162,7 @@ export function reportBubbleRect(
   section: { w: number; h: number },
 ): { x0: number; x1: number; y0: number; y1: number } {
   const feetX = 0.5 * section.w;
-  const feetY = KING_FEET * section.h + 1.1 * box.h;
+  const feetY = bowFeetY(box, section);
   const dais = kingDaisRect(section);
   const backTop = BACK_ROW_TOP * section.h - box.h;
   const y1 = Math.min(feetY - box.h + REPORT_BUBBLE.drop, backTop - 2) - feetY;
@@ -161,7 +205,7 @@ export function restBubbleBlocked(
 ): boolean {
   if (!reporter || reporter.name === slot.name) return false;
   const fx = 0.5 * section.w;
-  const fy = KING_FEET * section.h + 1.1 * box.h;
+  const fy = bowFeetY(box, section);
   const b = reportBubbleRect(reporter, box, section);
   const r = restBubbleRect(slot, box, section);
   return fx + b.x0 < r.x1 && r.x0 < fx + b.x1 && fy + b.y0 < r.y1 && r.y0 < fy + b.y1;

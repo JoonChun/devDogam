@@ -17,7 +17,7 @@ interface Props {
   /** 진행 중인 휘하 도제(월드에서 파생) */
   dojes: string[];
   message?: string;
-  /** 어전 섹션 크기(px) — 카펫 이동량 계산용 */
+  /** 캐릭터 층 설계 크기(px, layout.stageOf) — 카펫 이동량·도제·말풍선 배치용 */
   section: { w: number; h: number };
 }
 
@@ -52,7 +52,7 @@ export default function ManagerCharacter({ slot, state, busy, dojes, message, se
   const report = state.body === "report";
   const onCarpet = report && !reducedMotion;
   const { dx, dy } = carpetTarget(slot, box, section);
-  const cluster = dojeCluster(slot, dojes.length, box);
+  const cluster = dojeCluster(slot, dojes.length, box, section);
   const bubble = reportBubbleRect(slot, box, section);
   // report 는 매번 since 가 바뀐다 → 안쪽 이동 div·RiggedCharacter·국궁 말풍선만 다시 마운트해
   // CSS·framer 타임라인을 처음부터 재생한다. 도제 클러스터·평소 말풍선은 그대로 둔다.
