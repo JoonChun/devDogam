@@ -42,3 +42,27 @@ export type WorldInput =
   | { kind: "visibility"; hidden: boolean; now: number }
   | { kind: "connection"; now: number }
   | { kind: "mock"; action: "done" | "reject"; name?: ManagerName; now: number };
+
+// ── 매니저 리그 타입 — 파츠 그림 부분 (스펙 §5.2·§5.4) ────────────────────────
+// Track B 의 postprocess.py 가 이 형식 그대로 rig JSON 을 쓴다.
+
+export type RigGroup = "body" | "head" | "armFront" | "armBack" | "prop";
+export type RigRole =
+  | "eyes-open" | "eyes-closed" | "eyes-happy"
+  | "mouth" | "mouth-open"
+  | "scroll" | "seal" | "seal-mark"
+  | "halo";
+
+export interface RigPart { id: string; src: string; z: number; group: RigGroup; role?: RigRole }
+
+export interface RigData {
+  name: ManagerName;
+  facing: "left" | "right";
+  canvas: { w: number; h: number };
+  display: { w: number; h: number };
+  /** 캔버스 px, 원점 좌상단 */
+  pivots: Record<RigGroup, [number, number]>;
+  parts: RigPart[];
+  /** frameW/H = 캔버스 px, 표시 크기 = display. 포즈 1~12 만 담는다(포즈 0 = 대기 파츠) */
+  bow: { src: string; frames: number; frameW: number; frameH: number } | null;
+}
