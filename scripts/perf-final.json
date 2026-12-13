@@ -1,0 +1,1 @@
+{"url":"http://localhost:3000","runs":[{"taskMs":133.1,"paints":0,"rafs":0,"layouts":1},{"taskMs":68.9,"paints":0,"rafs":0,"layouts":1},{"taskMs":65.7,"paints":0,"rafs":0,"layouts":1}],"median":{"taskMs":68.9,"paints":0,"rafs":0,"layouts":1}}
