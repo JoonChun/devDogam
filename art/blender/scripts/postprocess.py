@@ -22,8 +22,10 @@
       --parts-build <render_parts 폴더> [--quality 82] [--preview <png>] [--no-write]
 
   국궁 시트(계획 Task 18): 포즈 k = 0..12 마다 대기 합성과 같은 파츠(visible_parts, rig z 순)를 합성한다.
+  0. rig JSON(src/data/rigs/<name>.json)이 없거나 커밋된 파츠 WebP(public/characters/<name>/parts)가 하나라도
+     없으면 실패(종료 1) — parts 를 먼저 돌린다.
   1. k=0 합성본이 --parts-build 의 대기 합성본과 images_match 가 아니면 실패(종료 1). 커밋된 파츠 WebP
-     (public/characters/<name>/parts)가 있으면 그 합성본과도 같아야 한다(앱이 그리는 그림과 시트가 같은 자리).
+     합성본과도 같아야 한다(앱이 그리는 그림과 시트가 같은 자리).
   2. 모든 프레임 touches_edge False(캔버스 여백).
   3. k=1..12 의 12프레임을 save_sheet(quality) → public/characters/<name>/bow.webp, rig JSON 의 bow 만
      {src, frames:12, frameW, frameH} 로 바꾼다(파츠·피벗은 그대로, validate_rig 통과해야 함).
@@ -53,14 +55,14 @@ sys.path.insert(0, HERE)
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from rigkit import (alpha_bbox_height, build_rig, budget_bytes, color_share, compose,  # noqa: E402
+from rigkit import (HIDDEN_ROLES, alpha_bbox_height, build_rig, budget_bytes, color_share, compose,  # noqa: E402
                     enclosed_transparent, images_match, ink_outline_width, line_widths, outline_width, pinholes,
                     image_hash, save_sheet, save_webp_lossless, sheet_frame, touches_edge, validate_rig,
                     write_index_ts)
 
 DISPLAY = (128, 128)  # DISPLAY_BOX (src/lib/rig/constants.ts)
 BOW_FRAMES = 12  # BOW_FRAMES (src/lib/rig/constants.ts) — 시트에는 포즈 1..12, 포즈 0 은 대기 파츠
-HIDDEN_ROLES = {"eyes-closed", "eyes-happy", "mouth-open", "scroll", "seal", "seal-mark"}  # CSS 기본 숨김
+# HIDDEN_ROLES(CSS 기본 숨김)는 rigkit 에 하나로 정의 — render_parts 의 _full.png 와 같은 집합
 ROTATIONS = {"head": 4.0, "armFront": 8.0, "armBack": 8.0, "prop": 8.0}
 HOLE_RADIUS = 16
 BBOX_RANGE = (0.75, 0.85)
@@ -374,6 +376,9 @@ def load_webp_parts(name, meta):
 
 def cmd_bow(args):
     build = os.path.abspath(args.build)
+    rig_path = os.path.join(REPO, "src", "data", "rigs", f"{args.name}.json")
+    if not os.path.exists(rig_path):  # 시트를 쓰기 전에 멈춘다(parts 를 먼저 돌려야 rig 가 생긴다)
+        raise Fail(f"missing rig JSON {os.path.relpath(rig_path, REPO)} — run `postprocess.py parts` first")
     meta, idle_imgs = load_build(os.path.abspath(args.parts_build))
     if meta["name"] != args.name:
         raise Fail(f"parts meta name {meta['name']} != --name {args.name}")
@@ -406,11 +411,13 @@ def cmd_bow(args):
     if not ok0:
         errs.append("k=0 composite != idle composite")
     webp = load_webp_parts(args.name, meta)
-    if webp is not None:
-        okw = images_match(frames[0], composite(meta, webp))
-        log(f"BOW k00 == idle composite (committed parts webp): {okw}")
-        if not okw:
-            errs.append("k=0 composite != composite of committed parts webp")
+    if webp is None:  # 검사를 건너뛰고 빌드 해시를 찍으면 앱 그림과 다른 시트가 낡지 않은 것처럼 남는다
+        raise Fail(f"committed part webp missing under public/characters/{args.name}/parts "
+                   f"(need every part of the parts build) — run `postprocess.py parts` first")
+    okw = images_match(frames[0], composite(meta, webp))
+    log(f"BOW k00 == idle composite (committed parts webp): {okw}")
+    if not okw:
+        errs.append("k=0 composite != composite of committed parts webp")
     for k, fr in enumerate(frames):
         a = np.asarray(fr)[:, :, 3]
         x0, y0, x1, y1 = _bbox(a)
@@ -450,8 +457,7 @@ def cmd_bow(args):
         for i in range(BOW_FRAMES):
             d = np.abs(np.asarray(sheet_frame(back, i, fw)).astype(int) - np.asarray(sheet_frames[i]).astype(int))
             log(f"BOW sheet frame {i} (pose {i + 1}) lossy error: mean={d.mean():.3f} max={int(d.max())}")
-    rig_dir = os.path.join(REPO, "src", "data", "rigs")
-    rig_path = os.path.join(rig_dir, f"{args.name}.json")
+    rig_dir = os.path.dirname(rig_path)
     with open(rig_path, encoding="utf-8") as f:
         rig = json.load(f)
     rig["bow"] = {"src": f"/characters/{args.name}/bow.webp", "frames": BOW_FRAMES, "frameW": fw, "frameH": fh,

@@ -8,11 +8,14 @@ __all__ = [
     "alpha_bbox_height", "touches_edge", "outline_width", "ink_outline_width", "color_share", "make_halo",
     "pinholes", "enclosed_transparent",
     "build_rig", "write_index_ts", "save_webp_lossless", "save_sheet", "sheet_frame", "budget_bytes",
-    "validate_rig", "image_hash", "FACE_ROLES", "MAX_WEBP_DIM",
+    "validate_rig", "image_hash", "FACE_ROLES", "HIDDEN_ROLES", "MAX_WEBP_DIM",
 ]
 
 MAX_WEBP_DIM = 16383
 FACE_ROLES = {"eyes-open", "eyes-closed", "eyes-happy", "mouth", "mouth-open"}
+# 기본 표시 상태에서 숨기는 역할(앱 CSS 기본 숨김과 같음). 대기 합성본(postprocess)·전신 렌더 _full.png
+# (render_parts)·rig 합성이 모두 이 하나를 쓴다.
+HIDDEN_ROLES = frozenset({"eyes-closed", "eyes-happy", "mouth-open", "scroll", "seal", "seal-mark"})
 RIG_GROUPS = ("body", "head", "armFront", "armBack", "prop")
 INDEX_HEADER = (
     "// 자동 생성: art/blender/scripts/postprocess.py — 직접 고치지 말 것\n"

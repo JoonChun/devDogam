@@ -6,7 +6,9 @@
 
 출력(<dir>):
   <part>.png   파츠마다 그 파츠 오브젝트만 보이게(다른 렌더 대상은 hide_render) 렌더한 RGBA
-  _full.png    전신 렌더(검수용 차이 비교. 기준 그림은 파츠 합성본 — §5.2 모델링 규칙 1). --no-full 이면 생략
+  _full.png    전신 렌더(검수용 차이 비교. 기준 그림은 파츠 합성본 — §5.2 모델링 규칙 1). --no-full 이면 생략.
+               기본 표시 상태 = rigkit.HIDDEN_ROLES 제외(postprocess 합성본과 같은 집합). 빌드 폴더에만 남고
+               커밋되지 않으며, postprocess parts 의 INFO 차이 로그에만 쓰인다
   meta.json    name·facing·canvas·h_px·px_per_unit·pivots(캔버스 px)·parts[{id,z,group,role}]
                ·outline_fills[{hex,label}](첫째 = 몸통)·body_colors — 인물 모듈이 선언한 화풍 검사 색
 
@@ -22,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 
 import scene_common as sc  # noqa: E402
+from rigkit import HIDDEN_ROLES  # noqa: E402  (postprocess 대기 합성본과 같은 기본 숨김 역할)
 
 
 def parse(argv):
@@ -62,11 +65,10 @@ def main():
     tmp = os.path.join(out, "_tmp_render.png")
     sc.render_part_pngs(scene, coll, parts, renderables, out, tmp)
     if full:
-        hidden_by_default = {"eyes-closed", "eyes-happy", "mouth-open"}
         saved = {o: o.hide_render for o in renderables}
         try:
             for o in renderables:
-                o.hide_render = not (o in mine and parts[o["rig_part"]]["role"] not in hidden_by_default)
+                o.hide_render = not (o in mine and parts[o["rig_part"]]["role"] not in HIDDEN_ROLES)
             sc.write_png(os.path.join(out, "_full.png"), sc.render_rgba(scene, tmp, coll))
         finally:
             for o, h in saved.items():
