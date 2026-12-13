@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "vibe_coding_practive/**",
+    "dogam-samples/**",
+    "art/**",
   ]),
 ]);
 
