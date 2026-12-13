@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MotionConfig } from "framer-motion";
 import TaskScroll from "@/components/scroll/TaskScroll";
 import ManagerCharacter from "@/components/characters/ManagerCharacter";
 import KingCharacter from "@/components/characters/KingCharacter";
 import IlwolObongdo from "@/components/background/IlwolObongdo";
 import KingInput from "@/components/input/KingInput";
 import { useEventStore } from "@/stores/eventStore";
+import { useWorldStore } from "@/stores/worldStore";
+import { useWorldDriver } from "@/lib/rig/useWorldDriver";
+import { busy, activeDojes } from "@/lib/rig/world";
+import { MANAGER_SLOTS, managerZ } from "@/lib/rig/layout";
 import { CHARACTERS } from "@/lib/characters";
 import { createEventStream } from "@/lib/eventStream";
 import { deriveManagerBubbles } from "@/lib/managerBubbles";
@@ -22,13 +27,10 @@ const DANCHEONG_COLORS = [
 
 /** 말풍선 폴백 — 이벤트 없을 때 말풍선 숨김 (idle 시 조용한 어전) */
 
-/** 매니저 4인 어전 도열 좌표 — v2.2: 마룻바닥 안착 (발 끝 기준 translate(-50%,-100%)) */
-const MANAGER_LAYOUT = [
-  { name: "planner-dojeon",       side: "left"  as const, style: { left: "35%", top: "70%" } },
-  { name: "ideator-yagyong",      side: "left"  as const, style: { left: "15%", top: "88%" } },
-  { name: "implementer-yeongsil", side: "right" as const, style: { left: "85%", top: "88%" } },
-  { name: "reviewer-sunsin",      side: "right" as const, style: { left: "65%", top: "70%" } },
-] as const;
+/** 매니저 4인 어전 도열 좌표 → @/lib/rig/layout MANAGER_SLOTS (발 끝 기준 translate(-50%,-100%)) */
+
+/** SSR·첫 렌더 기본 섹션 크기 — 마운트 뒤 ResizeObserver 실측값으로 바뀐다 */
+const DEFAULT_SECTION = { w: 1280, h: 640 };
 
 // BUBBLE_EVENT_TYPES, synthesizeBubbleMessage → @/lib/managerBubbles 로 분리됨
 
@@ -41,9 +43,29 @@ export default function Page() {
     return cleanup;
   }, []);
 
+  // ── 매니저 월드 구동 (리듀서 입력: 이벤트·tick·visibility·connection) ──────────
+  useWorldDriver();
+  const world = useWorldStore((s) => s.world);
+
+  // ── 어전 섹션 크기 실측 (카펫 이동량 비례) ────────────────────────────────────
+  const sectionRef = useRef<HTMLElement>(null);
+  const [section, setSection] = useState(DEFAULT_SECTION);
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setSection((prev) => (prev.w === r.width && prev.h === r.height ? prev : { w: r.width, h: r.height }));
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // ── store 구독 ─────────────────────────────────────────────────────────────
-  const activeManagers = useEventStore((s) => s.activeManagers);
-  const activeDojes = useEventStore((s) => s.activeDojes);
   const currentTask = useEventStore((s) => s.currentTask);
   const isConnected = useEventStore((s) => s.isConnected);
   // 결함 수정: selector를 store에서 직접 쓰면 매 호출마다 새 배열을 반환해
@@ -56,36 +78,17 @@ export default function Page() {
   /** 매니저별 가장 최근 말풍선 메시지 1개 */
   const managerBubbles = useMemo(() => deriveManagerBubbles(events), [events]);
 
-  /**
-   * 매니저별 절 모션 trigger.
-   * 단순화: events 배열 최후미에서 agent_message·agent_end 이벤트를 가진
-   * 매니저를 최대 1명 찾아 bowing=true 로 표시.
-   * events 변화마다 재계산되므로 새 이벤트 수신 시마다 절 1회 발동.
-   * (Date.now() impure 회피 — 순수 함수 useMemo)
-   */
-  const managerBowing = useMemo(() => {
-    const map: Record<string, boolean> = {};
-    for (let i = events.length - 1; i >= 0; i--) {
-      const e = events[i];
-      if (e.type !== "agent_message" && e.type !== "agent_end") continue;
-      if (!CHARACTERS[e.agentName]?.manager) continue;
-      // 가장 최근 매니저 보고 이벤트 1개만 절 발동
-      map[e.agentName] = true;
-      break;
-    }
-    return map;
-  }, [events]);
-
   // 훅이 task_start를 emit하지 않으므로 currentTask?.title 은 항상 null.
-  // → activeManagers/activeDojes 상태로 합성 제목 도출.
+  // → 월드의 매니저 바쁨(busy) 상태로 합성 제목 도출.
   // (진짜 user prompt 텍스트는 Phase 2의 UserPromptSubmit 훅으로 대체 예정)
-  const isActive = activeManagers.size > 0 || activeDojes.size > 0;
+  const busyByManager = MANAGER_SLOTS.map((slot) => busy(world, slot.name));
+  const isActive = busyByManager.some((b) => b > 0);
   const taskTitle =
     currentTask?.title ??
     (isActive ? "사건 진행 중…" : "대기 중");
   // currentTask 이벤트 수를 진행 단계로 임시 표시 (M2.x에서 step 구조화 예정)
   // currentTask 없을 때는 활성 에이전트 수로 대체
-  const activeCount = activeManagers.size + activeDojes.size;
+  const activeCount = busyByManager.reduce((sum, b) => sum + b, 0);
   const taskStep =
     currentTask != null && currentTask.events.length > 0
       ? { current: currentTask.events.length, total: currentTask.events.length }
@@ -98,6 +101,7 @@ export default function Page() {
       className="flex flex-col h-screen overflow-hidden"
       style={{ backgroundColor: "var(--bg-hanji)" }}
     >
+      <MotionConfig reducedMotion="user">
       {/* ── 단청 오방색 상단 바 ── */}
       <header className="relative h-12 flex shrink-0" role="banner">
         {/* 오방색 5등분 */}
@@ -152,6 +156,7 @@ export default function Page() {
 
       {/* ── 어전 도열 ── */}
       <section
+        ref={sectionRef}
         className="flex-1 relative overflow-hidden"
         aria-label="어전 도열 — 임금과 매니저 4인"
       >
@@ -169,25 +174,31 @@ export default function Page() {
           />
         </div>
 
-        {/* 매니저 4인 (z:10) */}
-        {MANAGER_LAYOUT.map((m) => (
-          <div
-            key={m.name}
-            className="absolute"
-            style={{ ...m.style, transform: "translate(-50%, -100%)", zIndex: 10 }}
-          >
-            <ManagerCharacter
-              agentName={m.name}
-              isActive={activeManagers.has(m.name)}
-              visibleDojes={Array.from(activeDojes).filter(
-                (d) => CHARACTERS[d]?.parent === m.name
-              )}
-              side={m.side}
-              message={managerBubbles[m.name]}
-              bowing={managerBowing[m.name] ?? false}
-            />
-          </div>
-        ))}
+        {/* 매니저 4인 — 뒷줄 z10, 앞줄 z12, 국궁 중 z25 */}
+        {MANAGER_SLOTS.map((slot, i) => {
+          const state = world.managers[slot.name];
+          return (
+            <div
+              key={slot.name}
+              className="absolute"
+              style={{
+                left: `${+(slot.left * 100).toFixed(2)}%`,
+                top: `${+(slot.top * 100).toFixed(2)}%`,
+                transform: "translate(-50%, -100%)",
+                zIndex: managerZ(slot, state.body),
+              }}
+            >
+              <ManagerCharacter
+                slot={slot}
+                state={state}
+                busy={busyByManager[i]}
+                dojes={activeDojes(world, slot.name)}
+                message={managerBubbles[slot.name]}
+                section={section}
+              />
+            </div>
+          );
+        })}
 
         {/* 숨김 aria-live — 스크린리더 말풍선 전달 */}
         <div className="sr-only" aria-live="polite">
@@ -201,6 +212,7 @@ export default function Page() {
 
       {/* ── 임금 입력창 ── */}
       <KingInput />
+      </MotionConfig>
     </main>
   );
 }

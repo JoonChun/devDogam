@@ -1,0 +1,28 @@
+/* ── ManagerCharacter — 국궁 최저점 말풍선 (계획 "이 계획이 정한 값" 표, 스펙 §5.3·§5.7) ──
+ * report 중에는 말풍선을 같은 2.4s 타임라인의 멈춤 구간(시작 +1100~1500ms)에만 보인다.
+ * 1100/2400 = 45.8333%, 1500/2400 = 62.5%. step-end 라 각 구간은 시작 값을 유지한다.
+ * report 가 바뀌면(key={since}) 래퍼가 다시 마운트되어 타임라인도 처음부터 돈다.
+ */
+
+.bubble[data-phase="report"] {
+  visibility: hidden;
+}
+
+.bubble[data-phase="report"]:not([data-animate="false"]) {
+  animation: report-bubble 2.4s step-end;
+}
+
+@keyframes report-bubble {
+  0% {
+    visibility: hidden;
+  }
+  45.8333% {
+    visibility: visible;
+  }
+  62.5% {
+    visibility: hidden;
+  }
+  100% {
+    visibility: hidden;
+  }
+}
