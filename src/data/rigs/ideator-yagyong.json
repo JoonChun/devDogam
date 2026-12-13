@@ -1,0 +1,156 @@
+{
+  "name": "ideator-yagyong",
+  "facing": "right",
+  "canvas": {
+    "w": 256,
+    "h": 256
+  },
+  "display": {
+    "w": 128,
+    "h": 128
+  },
+  "pivots": {
+    "armBack": [
+      156.21,
+      171.17
+    ],
+    "armFront": [
+      106.29,
+      176.04
+    ],
+    "body": [
+      132.63,
+      242.17
+    ],
+    "head": [
+      134.01,
+      166.21
+    ],
+    "prop": [
+      137.17,
+      220.85
+    ]
+  },
+  "parts": [
+    {
+      "id": "arm_back",
+      "src": "/characters/ideator-yagyong/parts/arm_back.webp",
+      "z": 5,
+      "group": "armBack"
+    },
+    {
+      "id": "body",
+      "src": "/characters/ideator-yagyong/parts/body.webp",
+      "z": 10,
+      "group": "body"
+    },
+    {
+      "id": "badge",
+      "src": "/characters/ideator-yagyong/parts/badge.webp",
+      "z": 11,
+      "group": "body"
+    },
+    {
+      "id": "belt",
+      "src": "/characters/ideator-yagyong/parts/belt.webp",
+      "z": 12,
+      "group": "body"
+    },
+    {
+      "id": "arm_back_cuff",
+      "src": "/characters/ideator-yagyong/parts/arm_back_cuff.webp",
+      "z": 15,
+      "group": "armBack"
+    },
+    {
+      "id": "head",
+      "src": "/characters/ideator-yagyong/parts/head.webp",
+      "z": 20,
+      "group": "head"
+    },
+    {
+      "id": "blush",
+      "src": "/characters/ideator-yagyong/parts/blush.webp",
+      "z": 21,
+      "group": "head"
+    },
+    {
+      "id": "eyes_open",
+      "src": "/characters/ideator-yagyong/parts/eyes_open.webp",
+      "z": 22,
+      "group": "head",
+      "role": "eyes-open"
+    },
+    {
+      "id": "eyes_closed",
+      "src": "/characters/ideator-yagyong/parts/eyes_closed.webp",
+      "z": 23,
+      "group": "head",
+      "role": "eyes-closed"
+    },
+    {
+      "id": "eyes_happy",
+      "src": "/characters/ideator-yagyong/parts/eyes_happy.webp",
+      "z": 24,
+      "group": "head",
+      "role": "eyes-happy"
+    },
+    {
+      "id": "brows",
+      "src": "/characters/ideator-yagyong/parts/brows.webp",
+      "z": 25,
+      "group": "head"
+    },
+    {
+      "id": "mouth",
+      "src": "/characters/ideator-yagyong/parts/mouth.webp",
+      "z": 26,
+      "group": "head",
+      "role": "mouth"
+    },
+    {
+      "id": "mouth_open",
+      "src": "/characters/ideator-yagyong/parts/mouth_open.webp",
+      "z": 27,
+      "group": "head",
+      "role": "mouth-open"
+    },
+    {
+      "id": "hat",
+      "src": "/characters/ideator-yagyong/parts/hat.webp",
+      "z": 30,
+      "group": "head"
+    },
+    {
+      "id": "arm_front",
+      "src": "/characters/ideator-yagyong/parts/arm_front.webp",
+      "z": 40,
+      "group": "armFront"
+    },
+    {
+      "id": "book",
+      "src": "/characters/ideator-yagyong/parts/book.webp",
+      "z": 45,
+      "group": "prop"
+    },
+    {
+      "id": "brush",
+      "src": "/characters/ideator-yagyong/parts/brush.webp",
+      "z": 46,
+      "group": "prop"
+    },
+    {
+      "id": "hand_front",
+      "src": "/characters/ideator-yagyong/parts/hand_front.webp",
+      "z": 47,
+      "group": "armFront"
+    },
+    {
+      "id": "hand_back",
+      "src": "/characters/ideator-yagyong/parts/hand_back.webp",
+      "z": 48,
+      "group": "armBack"
+    }
+  ],
+  "bow": null
+}

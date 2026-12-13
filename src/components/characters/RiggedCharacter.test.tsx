@@ -1,13 +1,21 @@
 // ── RiggedCharacter 단위 시험 (Task 9) ───────────────────────────────────────
 // SSR 이미지 스택 + CSS 루프 (스펙 §5.4·§5.6). node 환경에서 renderToString 으로 확인한다.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { renderToString } from "react-dom/server";
 import type { ManagerState, RigData } from "@/lib/rig/types";
+import { RIGS } from "@/data/rigs";
 import fixtureJson from "./__fixtures__/rig.fixture.json";
 import RiggedCharacter from "./RiggedCharacter";
+
+// RIGS 를 고칠 수 있는 사본으로 바꾼다 — 폴백 테스트가 실제 매니저의 rig 유무에 기대지 않고,
+// 그 테스트 안에서만 rig 을 명시적으로 빼서 폴백 경로를 연다(정약용 rig 이 생긴 Task 17 부터)
+vi.mock("@/data/rigs", async importOriginal => {
+  const real = await importOriginal<typeof import("@/data/rigs")>();
+  return { RIGS: { ...real.RIGS } };
+});
 
 const fixture = fixtureJson as RigData;
 const st = (body: ManagerState["body"], animate = true): ManagerState => ({ body, since: 0, until: null, animate });
@@ -48,9 +56,16 @@ describe("RiggedCharacter — 마크업", () => {
     expect(html).toMatch(/width="1536"/);
   });
 
-  // 정약용 rig 는 Task 17 에서 생긴다 — 그때 이 폴백 테스트는 rig 없는 이름(또는 RIGS 목)으로 옮긴다
   it("rig 이 없으면 같은 박스의 SVG 폴백", () => {
-    const html = renderToString(<RiggedCharacter name="ideator-yagyong" state={idle} />);
+    // 실제 rig 이 있어도 이 테스트에서만 RIGS 에서 빼서(명시적으로 rig 없음) 폴백 경로를 연다
+    const saved = RIGS["ideator-yagyong"];
+    delete RIGS["ideator-yagyong"];
+    let html: string;
+    try {
+      html = renderToString(<RiggedCharacter name="ideator-yagyong" state={idle} />);
+    } finally {
+      if (saved) RIGS["ideator-yagyong"] = saved;
+    }
     expect(html.match(/<img/g)).toHaveLength(1);
     expect(html).toContain('src="/characters/ideator-yagyong.svg"');
     expect(html).toContain('width="128"');
@@ -72,6 +87,31 @@ describe("RiggedCharacter — 마크업", () => {
     const swords = [...html.matchAll(/<img[^>]*sword_(?:back|front)\.webp[^>]*>/g)].map(m => m[0]);
     expect(swords).toHaveLength(2);
     for (const tag of swords) expect(tag).toContain('data-group="body"');
+  });
+
+  it("정약용 실제 rig: 서책·붓은 그룹 prop, 얼굴 role 은 그룹 head, 흉배는 body", () => {
+    const rig = RIGS["ideator-yagyong"];
+    expect(rig).toBeDefined();
+    const html = renderToString(<RiggedCharacter name="ideator-yagyong" state={idle} />);
+    expect(html).toContain('aria-label="정약용"');
+    expect(html).toContain("--blink:5.9s");
+    const imgs = [...html.matchAll(/<img[^>]*>/g)].map(m => m[0]);
+    expect(imgs).toHaveLength(rig!.parts.length + (rig!.bow ? 1 : 0));
+    expect(html).not.toContain("/characters/ideator-yagyong.svg");
+    for (const id of ["book", "brush"]) {
+      const tag = imgs.find(t => t.includes(`/characters/ideator-yagyong/parts/${id}.webp`));
+      expect(tag, id).toBeDefined();
+      expect(tag!, id).toContain('data-group="prop"');
+    }
+    const badge = imgs.find(t => t.includes("/parts/badge.webp"));
+    expect(badge).toContain('data-group="body"');
+    const faceRoles = ["eyes-open", "eyes-closed", "eyes-happy", "mouth", "mouth-open"];
+    for (const role of faceRoles) {
+      const tag = imgs.find(t => t.includes(`data-role="${role}"`));
+      expect(tag, role).toBeDefined();
+      expect(tag!, role).toContain('data-group="head"');
+    }
+    expect(rig!.facing).toBe("right");
   });
 
   it("done 이면 data-face=happy, summoned 이면 talk, 그 외 rest", () => {

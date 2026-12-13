@@ -27,7 +27,7 @@ import bpy  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 import scene_common as sc  # noqa: E402
-from characters._common import build_face, cylinder, lathe, tube, uv_sphere  # noqa: E402
+from characters._common import build_face, cylinder, lathe, paint, tube, uv_sphere  # noqa: E402
 from characters._common import mesh as _mesh  # noqa: E402
 
 NAME = "reviewer-sunsin"
@@ -43,7 +43,7 @@ TASSEL = "#b5302a"       # 붉은 술(朱)
 VERMILION = "#b5302a"    # 인영·도장 손잡이(朱)
 SCABBARD = "#3b2a1f"     # 시트 칼집
 GRIP = "#5a3a26"         # 시트 칼자루
-WOOD = "#8a5a2e"         # 시트 두루마리 축·도장 몸
+WOOD = "#8a5a2e"         # 시트 두루마리 축
 PAPER = "#f4ecd8"
 
 # postprocess 화풍 검사용(meta.json 으로 넘긴다). 외곽 채움색: 갑옷 몸통(첫째) · 소매 · 판 테두리 · 금속.
@@ -64,15 +64,6 @@ BODY_RY = 0.80
 _YAW = math.radians(sc.YAW_DEG)
 SCREEN_RIGHT = Vector((math.cos(_YAW), math.sin(_YAW), 0.0))
 TO_CAMERA = Vector((math.sin(_YAW), -math.cos(_YAW), 0.0))
-
-
-def paint(ob, faces, hexc, mat_name):
-    """메시의 일부 면에 두 번째 단색 머티리얼을 칠한다(선 없이 색만 바뀐다 — 재질 경계는 Freestyle 선이 아니다)."""
-    me = ob.data
-    me.materials.append(sc.flat(mat_name, hexc))
-    k = len(me.materials) - 1
-    for f in faces:
-        me.polygons[f].material_index = k
 
 
 def build(collection):

@@ -32,6 +32,16 @@ def mesh(coll, name, verts, faces, hexc, mat_name, smooth=True, marks=()):
     return ob
 
 
+def paint(ob, faces, hexc, mat_name):
+    """메시의 일부 면에 두 번째 단색 머티리얼을 칠한다(선 없이 색만 바뀐다 — 재질 경계는 Freestyle 선이 아니다).
+    이순신(Task 16)에서 옮겼다."""
+    me = ob.data
+    me.materials.append(sc.flat(mat_name, hexc))
+    k = len(me.materials) - 1
+    for f in faces:
+        me.polygons[f].material_index = k
+
+
 def uv_sphere(center, radius, scale=(1, 1, 1), seg=64, rings=32, rot=None):
     """UV 구(극점 정점 1개 — 복제하면 Freestyle 이 테두리로 본다). rot = 3x3 Matrix(스케일 뒤 회전)."""
     verts, faces = [(0.0, 0.0, 1.0)], []
