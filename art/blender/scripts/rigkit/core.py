@@ -14,7 +14,7 @@ FACE_ROLES = {"eyes-open", "eyes-closed", "eyes-happy", "mouth", "mouth-open"}
 RIG_GROUPS = ("body", "head", "armFront", "armBack", "prop")
 INDEX_HEADER = (
     "// 자동 생성: art/blender/scripts/postprocess.py — 직접 고치지 말 것\n"
-    '// 항목 형식: import j from "./<name>.json" 뒤 RIGS 에 `"<name>": j as RigData`\n'
+    '// 항목 형식: import j from "./<name>.json" 뒤 RIGS 에 `"<name>": j as RigData`\n\n'
 )
 
 
