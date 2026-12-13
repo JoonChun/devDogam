@@ -7,7 +7,7 @@ from PIL import Image
 
 from rigkit import (alpha_bbox_height, budget_bytes, build_rig, camera_view_to_canvas, color_share,
                     compose, hex_to_linear, images_match, line_widths, make_halo, outline_width,
-                    save_sheet, save_webp_lossless, touches_edge, validate_rig, write_index_ts)
+                    ink_outline_width, pinholes, enclosed_transparent, save_sheet, save_webp_lossless, touches_edge, validate_rig, write_index_ts)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -82,6 +82,82 @@ def test_outline_width_alpha_weighted():
     assert outline_width(img.transpose(Image.FLIP_LEFT_RIGHT), 0, "right", "#2c5f8d") == pytest.approx(2.282, abs=1e-3)
     with pytest.raises(ValueError):
         outline_width(row_img(["#1d1611"]), 0, "left", "#2c5f8d")
+
+
+# Task 14 실측 행(합성본 y=204 왼쪽): α88 먹, 먹×3, 먹 ~90% 섞임, 채움 ~96% 섞임, 채움
+MIXED_ROW = [None, ("#1d1611", 88), "#1d1611", "#1d1611", "#1d1611", "#1e1c1f", "#2b5c88", "#2c5f8d"]
+
+
+def test_outline_width_counts_mixed_pixels_as_full():
+    img = row_img(MIXED_ROW)
+    assert outline_width(img, 0, "left", "#2c5f8d") == pytest.approx(88 / 255 + 5, abs=1e-3)  # 5.345
+
+
+def test_ink_outline_width_corrects_mixed_pixels():
+    img = row_img(MIXED_ROW)
+    want = 88 / 255 + 3 + 0.8954 + 0.0408  # 4.281: 섞인 픽셀은 채움→먹 투영 비율만
+    assert ink_outline_width(img, 0, "left", "#2c5f8d") == pytest.approx(want, abs=2e-3)
+    assert ink_outline_width(img.transpose(Image.FLIP_LEFT_RIGHT), 0, "right", "#2c5f8d") == pytest.approx(want, abs=2e-3)
+    target = line_widths(206)["outer"]  # 4.12
+    assert abs(ink_outline_width(img, 0, "left", "#2c5f8d") - target) <= 0.2 * target
+    assert abs(outline_width(img, 0, "left", "#2c5f8d") - target) > 0.2 * target  # 옛 정의는 같은 선을 불합격
+
+
+def test_ink_outline_width_pure_ink_equals_outline_width_and_thick_line_fails():
+    img = row_img([None, ("#1d1611", 72), "#1d1611", "#1d1611", "#2c5f8d"])
+    assert ink_outline_width(img, 0, "left", "#2c5f8d") == pytest.approx(outline_width(img, 0, "left", "#2c5f8d"))
+    thick = row_img([None] + ["#1d1611"] * 7 + ["#2c5f8d"])
+    target = line_widths(206)["outer"]
+    assert ink_outline_width(thick, 0, "left", "#2c5f8d") == pytest.approx(7.0)
+    assert abs(ink_outline_width(thick, 0, "left", "#2c5f8d") - target) > 0.2 * target
+    with pytest.raises(ValueError):
+        ink_outline_width(row_img(["#1d1611"]), 0, "left", "#2c5f8d")
+    with pytest.raises(ValueError):
+        ink_outline_width(img, 0, "up", "#2c5f8d")
+
+
+def _alpha9(hole_cells, opaque=True):
+    import numpy as np
+    a = np.full((9, 9), 255 if opaque else 0, np.uint8)
+    for y, x in hole_cells:
+        a[y, x] = 0
+    return a
+
+
+def test_pinholes_center_hole_and_border():
+    import numpy as np
+    assert int(pinholes(_alpha9([(4, 4)])).sum()) == 1
+    assert pinholes(_alpha9([(4, 4)]))[4, 4]
+    assert int(pinholes(_alpha9([(0, 4)])).sum()) == 0          # 테두리 픽셀은 캔버스 밖 이웃이 투명
+    assert int(pinholes(_alpha9([(4, 4), (4, 5)])).sum()) == 0  # 2px 구멍은 (a) 정의에 안 걸림
+    assert int(pinholes(np.zeros((9, 9), np.uint8)).sum()) == 0
+
+
+def test_enclosed_transparent_center_vs_border_touching():
+    import numpy as np
+    a = _alpha9([(4, 4)])
+    assert int(enclosed_transparent(a < 128).sum()) == 1
+    b = _alpha9([(4, x) for x in range(0, 5)])                   # 왼쪽 테두리까지 이어진 투명 띠
+    assert int(enclosed_transparent(b < 128).sum()) == 0
+    c = _alpha9([(y, x) for y in range(3, 6) for x in range(3, 6)])  # 3×3 둘러싸인 구멍
+    assert int(enclosed_transparent(c < 128).sum()) == 9
+    assert int(enclosed_transparent(np.zeros((9, 9), bool)).sum()) == 0
+
+
+def test_floodfill_fromarray_pitfall_is_avoided():
+    """Image.fromarray 이미지에 바로 floodfill 하면 결과가 반영되지 않는(환경에 따라) 함정 — 헬퍼는 .copy() 로 피한다."""
+    import numpy as np
+    from PIL import ImageDraw
+    m = np.full((5, 5), 255, np.uint8)
+    raw = Image.fromarray(m, "L")
+    ImageDraw.floodfill(raw, (0, 0), 128)
+    pitfall = not (np.asarray(raw) == 128).any()   # 이 환경(Pillow 10.2)에서는 True: 함정이 실제로 있다
+    fixed = Image.fromarray(m, "L").copy()
+    ImageDraw.floodfill(fixed, (0, 0), 128)
+    assert (np.asarray(fixed) == 128).all()
+    # 헬퍼 결과는 함정 여부와 무관하게 옳다: 전부 투명 = 전부 테두리와 이어짐 = 둘러싸인 픽셀 0
+    assert int(enclosed_transparent(np.ones((5, 5), bool)).sum()) == 0
+    print("fromarray floodfill pitfall present:", pitfall)
 
 
 def test_color_share():

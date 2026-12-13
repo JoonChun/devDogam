@@ -7,7 +7,7 @@
   1. meta.json·파츠 PNG 읽기 → compose 로 합성 미리보기(기본 표시 상태: 감은 눈·^^ 눈·벌린 입 제외)
   2. --verify: 두 빌드 폴더의 PNG 이름 집합·모든 PNG(images_match + 바이트)·meta.json 이 같아야 한다(결정성)
   3. 화풍 수치(§5.0, 계획 Step 3): 캐릭터 bbox 높이 = 캔버스의 0.75~0.85, 몸통 중간 줄 외곽선 폭 =
-     line_widths(H)["outer"] ±20%(먹 비율 보정 폭, 가운데 ±2줄 평균, 양쪽), color_share(body, [단령, 깃, 먹선]) ≥ 0.9, 가장자리 안 닿음
+     line_widths(H)["outer"] ±20%(rigkit.ink_outline_width, 가운데에서 가까운 단령 외곽 5줄 평균, 양쪽), color_share(body, [단령, 깃, 먹선]) ≥ 0.9, 가장자리 안 닿음
   4. ±8° 구멍 검사(관문 뒤 확정 정의): 회전 그룹(head ±4°, armFront·armBack·prop ±8°)마다 그 그룹 파츠만
      피벗 기준 BICUBIC 회전 → 전체 합성 → 피벗 반경 16px 안에서
        (a) α<128 이면서 4방향 이웃이 모두 α≥128 인 픽셀
@@ -29,11 +29,11 @@ REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image  # noqa: E402
 
-from rigkit import (alpha_bbox_height, build_rig, budget_bytes, color_share, compose, images_match,  # noqa: E402
-                    line_widths, outline_width, save_webp_lossless, touches_edge, validate_rig,
-                    write_index_ts)
+from rigkit import (alpha_bbox_height, build_rig, budget_bytes, color_share, compose,  # noqa: E402
+                    enclosed_transparent, images_match, ink_outline_width, line_widths, outline_width, pinholes,
+                    save_webp_lossless, touches_edge, validate_rig, write_index_ts)
 
 DISPLAY = (128, 128)  # DISPLAY_BOX (src/lib/rig/constants.ts)
 HIDDEN_ROLES = {"eyes-closed", "eyes-happy", "mouth-open", "scroll", "seal", "seal-mark"}  # CSS 기본 숨김
@@ -102,24 +102,6 @@ def _bbox(alpha):
     return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
 
 
-def ink_outline_width(img, row, side, fill_hex, ink_hex=INK):
-    """outline_width 와 같이 바깥에서 채움색(α255·오차 0)까지 훑되, 각 픽셀을 α/255 × 먹 비율로 센다.
-    먹 비율 = 색을 채움→먹 선분에 투영한 값(0..1). 순수 먹 픽셀(가장자리의 반투명 포함)은 α/255 그대로."""
-    a = np.asarray(img.convert("RGBA"))[row].astype(float)
-    if side == "right":
-        a = a[::-1]
-    f = np.array([int(fill_hex.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], float)
-    k = np.array([int(ink_hex.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], float)
-    d = k - f
-    width = 0.0
-    for px in a:
-        if px[3] == 255 and np.array_equal(px[:3], f):
-            return float(width)
-        t = float(np.clip(np.dot(px[:3] - f, d) / np.dot(d, d), 0.0, 1.0))
-        width += px[3] / 255.0 * t
-    raise ValueError("fill color not found in row")
-
-
 def style_metrics(name, meta, imgs, preview):
     errs = []
     canvas_h = meta["canvas"][1]
@@ -134,24 +116,44 @@ def style_metrics(name, meta, imgs, preview):
         raise Fail(f"no BODY_COLORS for {name}")
     fill = colors[0]
     target = line_widths(H)["outer"]
-    # 몸통 중간 줄 = body 파츠 bbox 의 가운데 줄(±2 줄, 양쪽).
-    # 단언 = 먹 비율 보정 폭(ink_outline_width) 5줄 평균. rigkit.outline_width(브리프가 든 함수, 스파이크 정의)는
-    # 채움색과 정확히 같지 않은 α255 픽셀을 통째로 1px 로 센다 — 선과 채움 사이 섞인 픽셀 1~2개(채움 97% 짜리 포함)
-    # 때문에 실제 폭 4.1~4.3px 이 4.8~5.4px 로 읽혀 위상에 따라 합격·불합격이 갈린다(Task 14 보고서 실측).
-    # 그래서 같은 목표·같은 ±20% 를 먹 비율로 재고, rigkit 값은 참고로 함께 출력한다.
+    # 몸통 중간 줄 = body 파츠 bbox 의 가운데 줄에서 가까운 5줄(양쪽 따로). 그 줄의 바깥 끝이 단령(몸통·소매)의
+    # 외곽선일 때만 잰다: 바깥에서 채움색까지 지나는 픽셀이 모두 먹↔채움 섞임이어야 한다(두루마리·손 같은 다른 파츠가
+    # 실루엣 끝이면 그 줄은 몸통 외곽선이 아니다). 두꺼운 먹선은 먹↔채움 위에 있으므로 이 선택으로 걸러지지 않는다.
+    # 단언 = rigkit.ink_outline_width(섞인 픽셀은 먹 비율만) 5줄 평균. rigkit.outline_width 는 섞인 α255 픽셀을
+    # 통째로 1px 로 세어 실제 4.1~4.3px 를 4.8~5.4px 로 읽으므로 참고로만 출력한다(Task 14 보고서 실측).
     _, by0, _, by1 = _bbox(np.asarray(imgs["body"])[:, :, 3])
     mid = (by0 + by1) // 2
     lo, hi = target * (1 - LINE_TOL), target * (1 + LINE_TOL)
+    pa = np.asarray(preview).astype(float)
+    f_rgb = np.array([int(fill[i:i + 2], 16) for i in (1, 3, 5)], float)
+    k_rgb = np.array([int(INK[i:i + 2], 16) for i in (1, 3, 5)], float)
+
+    def robe_edge(row, side):
+        line = pa[row] if side == "left" else pa[row][::-1]
+        seg = k_rgb - f_rgb
+        seen_ink = False
+        for px in line:
+            if px[3] == 0:
+                continue
+            if px[3] == 255 and np.array_equal(px[:3], f_rgb):
+                return seen_ink
+            t = np.clip(np.dot(px[:3] - f_rgb, seg) / np.dot(seg, seg), 0, 1)
+            if np.linalg.norm(px[:3] - (f_rgb + t * seg)) > 16:
+                return False
+            seen_ink = True
+        return False
+
+    order = [mid + d for k in range(0, 25) for d in ((0,) if k == 0 else (-k, k))]
     for side in ("left", "right"):
-        try:
-            raw = [round(outline_width(preview, r, side, fill), 3) for r in range(mid - 2, mid + 3)]
-            ws = [ink_outline_width(preview, r, side, fill) for r in range(mid - 2, mid + 3)]
-        except ValueError as exc:
-            errs.append(f"outline rows {mid - 2}..{mid + 2} {side}: {exc}")
+        rows = sorted([r for r in order if robe_edge(r, side)][:5])
+        if len(rows) < 5:
+            errs.append(f"outline {side}: fewer than 5 robe-edge rows within ±24 of {mid}")
             continue
+        raw = [round(outline_width(preview, r, side, fill), 3) for r in rows]
+        ws = [ink_outline_width(preview, r, side, fill) for r in rows]
         w = sum(ws) / len(ws)
         ok = lo <= w <= hi
-        log(f"STYLE outline rows={mid - 2}..{mid + 2} side={side} ink_weighted={[round(x, 3) for x in ws]} "
+        log(f"STYLE outline body_mid={mid} rows={rows} side={side} ink_weighted={[round(x, 3) for x in ws]} "
             f"mean={w:.3f}px target={target:.3f} range=[{lo:.3f},{hi:.3f}] {'ok' if ok else 'FAIL'} "
             f"(info rigkit.outline_width={raw})")
         if not ok:
@@ -173,26 +175,6 @@ def style_metrics(name, meta, imgs, preview):
 
 
 # ── 4. 회전 구멍 ───────────────────────────────────────
-def _enclosed(transparent):
-    """transparent(bool) 중 캔버스 테두리에서 transparent 위로 4방향 채우기를 해도 닿지 않는 픽셀."""
-    h, w = transparent.shape
-    m = np.zeros((h + 2, w + 2), np.uint8)
-    m[1:-1, 1:-1] = np.where(transparent, 255, 0)
-    m[0, :] = m[-1, :] = 255
-    m[:, 0] = m[:, -1] = 255
-    im = Image.fromarray(m, "L").copy()  # fromarray 는 읽기 전용 버퍼를 공유해 floodfill 이 반영되지 않는다
-    ImageDraw.floodfill(im, (0, 0), 128)
-    return np.asarray(im)[1:-1, 1:-1] == 255
-
-
-def pinholes(alpha):
-    """α<128 이면서 4방향 이웃이 모두 α≥128."""
-    o = alpha >= 128
-    p = np.pad(o, 1, constant_values=False)
-    nb = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
-    return (~o) & nb
-
-
 def hole_check(meta, imgs, base_alpha):
     h, w = base_alpha.shape
     yy, xx = np.mgrid[0:h, 0:w]
@@ -210,7 +192,7 @@ def hole_check(meta, imgs, base_alpha):
             after = np.asarray(composite(meta, imgs, override))[:, :, 3]
             a = int((near & pinholes(after)).sum())
             lost = (base_alpha >= 128) & (after < 128)
-            b = int((near & lost & _enclosed(after < 128)).sum())
+            b = int((near & lost & enclosed_transparent(after < 128)).sum())
             rows.append(f"HOLES group={group} deg={d:+.0f} pivot=({piv[0]:.1f},{piv[1]:.1f}) r={HOLE_RADIUS} "
                         f"pinholes={a} enclosed_uncovered={b} (info: uncovered_near={int((near & lost).sum())})")
             if a or b:

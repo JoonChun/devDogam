@@ -139,13 +139,24 @@ def _catmull(pts, n):
     return out
 
 
-def tube(path, radii, n=24, seg=40, cap_start=True, cap_end=True):
-    """path(제어점) 를 따라가는 원 단면 튜브. radii(t) → 반지름. 끝은 평면 뚜껑."""
-    pts = _catmull([Vector(p) for p in path], n)
+def tube(path, radii, n=24, seg=40, cap_start=True, cap_end=True, round_start=False):
+    """path(제어점) 를 따라가는 원 단면 튜브. radii(t) → 반지름, t = 시작점부터의 길이 비율(0..1). 끝은 평면 뚜껑.
+    round_start: 시작을 반구로 둥글린다 — path[0] 뒤로 시작 반지름 r0 만큼 늘이고, 처음 r0 구간의 반지름을
+    r0·sqrt(1-((r0-d)/r0)²) 로 줄인다. 따로 붙인 캡 구와 달리 튜브와 한 겹의 매끈한 면이라
+    이음매의 오목한 꺾임과 그 안쪽 실루엣 선 토막이 생기지 않는다(Task 14 리뷰 2)."""
+    ctrl = [Vector(p) for p in path]
+    r0 = radii(0.0)
+    if round_start:
+        ctrl = [ctrl[0] - (ctrl[1] - ctrl[0]).normalized() * r0] + ctrl
+    pts = _catmull(ctrl, n)
+    dist = [0.0]
+    for k in range(1, n):
+        dist.append(dist[-1] + (pts[k] - pts[k - 1]).length)
+    total = dist[-1]
+    lead = dist[min(range(n), key=lambda k: abs(dist[k] - r0))] if round_start else 0.0
     verts, faces = [], []
     prev_n = None
     for k, p in enumerate(pts):
-        t = k / (n - 1)
         d = (pts[min(k + 1, n - 1)] - pts[max(k - 1, 0)]).normalized()
         if prev_n is None:
             ref = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
@@ -154,7 +165,10 @@ def tube(path, radii, n=24, seg=40, cap_start=True, cap_end=True):
             nrm = (prev_n - d * prev_n.dot(d)).normalized()
         prev_n = nrm
         bin_ = d.cross(nrm).normalized()
-        r = radii(t)
+        if round_start and dist[k] < r0:
+            r = r0 * math.sqrt(max(0.0004, 1.0 - ((r0 - dist[k]) / r0) ** 2))
+        else:
+            r = radii(max(0.0, dist[k] - lead) / max(1e-9, total - lead))
         for j in range(seg):
             a = 2 * math.pi * j / seg
             verts.append(p + (nrm * math.cos(a) + bin_ * math.sin(a)) * r)
@@ -313,68 +327,87 @@ def build(collection):
         sc.parent_keep(ob, pv_head)
         sc.register_part(ob, "hat", "head", Z["hat"])
 
-    # ── 팔: 넓은 소매. 두 손을 배 앞에 모아 두루마리를 든다 ─────────────
-    HANDS_Z = 0.56
-    scroll_c = Vector((0.0, -0.66, HANDS_Z))
+    # ── 팔: 넓은 소매. 두 소매는 몸 양옆으로 늘어지고, 두 손은 몸 정면 가운데(각대 바로 위)에서 만나
+    #    두루마리를 낮게 가로로 든다(승인 시트). 아래팔은 앞으로 뻗지 않고 몸에 붙여 거의 늘어뜨린 채 안으로 모은다
+    #    — 임금 앞에서 팔짱 낀 듯 보이지 않게(Task 14 리뷰 1, 품위).
+    HANDS_Z = 0.47
+    # 두 손 위에 얹듯 쥔다(아래팔 윗선이 두루마리 뒤로 숨는다). 먼 쪽 끝이 실루엣에 닿지 않게 몸 가운데보다 약간 안쪽
+    scroll_c = Vector((-0.08, -0.61, HANDS_Z + 0.05))
+    HAND_X = {-1: -0.20, 1: 0.02}       # 앞손·뒷손(뒷손 소맷부리가 먼 쪽 실루엣에 겹쳐 먹선이 뭉치지 않게 안쪽)
+    CUFF_SCALE = {-1: 1.0, 1: 0.80}     # 먼 소맷부리는 작게(카메라를 향해 원으로 보이는 면적을 줄임)
 
     def sleeve_r(t):
-        # 어깨 0.13 → 소맷부리 0.235: 아래로 갈수록 넓어지는 단령 소매(통소매)
-        return 0.13 + 0.105 * math.sin(min(1.0, t * 1.25) * math.pi / 2)
+        # 어깨 0.13 → 팔꿈치 쪽 늘어진 소매 0.21 → 아래팔 0.14 → 소맷부리 0.155 (단령 통소매가 아래로 처진 모양)
+        knots = [(0.0, 0.13), (0.45, 0.21), (0.80, 0.14), (1.0, 0.155)]
+        for (t0, r0), (t1, r1) in zip(knots, knots[1:]):
+            if t <= t1:
+                u = (t - t0) / (t1 - t0)
+                u = u * u * (3 - 2 * u)
+                return r0 + (r1 - r0) * u
+        return knots[-1][1]
 
     def arm_path(side):
-        sh = Vector((side * 0.36, 0.0, 0.86))
-        return [sh, Vector((side * 0.53, -0.04, 0.71)), Vector((side * 0.56, -0.22, 0.57)),
-                Vector((side * 0.42, -0.46, 0.54)), Vector((side * 0.24, -0.60, HANDS_Z))]
+        # 소매는 몸 옆(조금 뒤)으로 곧게 늘어지고, 아래팔만 각대 바로 위에서 앞 가운데로 모인다.
+        # 위팔이 몸통 앞을 덮지 않아 깃 V·앞섶이 두 소매 사이로 보인다(승인 시트).
+        sh = Vector((side * 0.38, 0.03, 0.86))
+        hx = HAND_X[side]
+        return [sh, Vector((side * 0.51, 0.04, 0.68)), Vector((side * 0.52, -0.10, 0.50)),
+                Vector((side * 0.45, -0.30, 0.41)), Vector(((side * 0.45 + hx) / 2, -0.48, 0.43)),
+                Vector((hx, -0.56, HANDS_Z))]
 
-    # 앞팔(인물 오른쪽 -X, 카메라 쪽): 통째로 몸 위(z 40). 어깨 끝은 둥근 캡.
+    # 앞팔(인물 오른쪽 -X, 카메라 쪽): 통째로 몸 위(z 40). 어깨 끝은 튜브 자체를 반구로 둥글린다.
     path_f = arm_path(-1)
     pv_front = sc.pivot_empty(NAME, "armFront", tuple(path_f[0]), parent=waist)
-    tv, tf, tpts = tube(path_f, sleeve_r, n=28, seg=40, cap_start=True, cap_end=True)
+    tv, tf, tpts = tube(path_f, sleeve_r, n=56, seg=40, cap_start=True, cap_end=True, round_start=True)
     sleeve_f = _mesh(coll, "arm_front_sleeve", tv, tf, ROBE, "dojeon.robe", smooth="sides")
-    cap_v, cap_f = uv_sphere(path_f[0], sleeve_r(0.0) * 1.04, seg=40, rings=20)
-    cap_f_ob = _mesh(coll, "arm_front_cap", cap_v, cap_f, ROBE, "dojeon.robe")
-    hand_f_c = tpts[-1] + (tpts[-1] - tpts[-2]).normalized() * 0.05
-    hv2, hf2 = uv_sphere(hand_f_c, 0.10, seg=32, rings=16)
+    # 손: 두루마리 축 위(두루마리에 가려 거의 안 보임 — 시트도 손이 드러나지 않는다)
+    hand_f_c = Vector((HAND_X[-1] + 0.02, scroll_c.y + 0.03, scroll_c.z))
+    hv2, hf2 = uv_sphere(hand_f_c, 0.075, seg=32, rings=16)
     hand_f = _mesh(coll, "arm_front_hand", hv2, hf2, SKIN, "dojeon.skin")
-    for ob in (sleeve_f, cap_f_ob, hand_f):
+    for ob in (sleeve_f, hand_f):
         sc.parent_keep(ob, pv_front)
         sc.register_part(ob, "arm_front", "armFront", Z["arm_front"])
 
     # 뒤팔(인물 왼쪽 +X): 몸 뒤로 지나는 위쪽(arm_back, z 5)과 몸 앞으로 나오는 소맷부리(arm_back_cuff, z 15)
     path_b = arm_path(1)
     pv_back = sc.pivot_empty(NAME, "armBack", tuple(path_b[0]), parent=waist)
-    tv, tf, tpts_b = tube(path_b, sleeve_r, n=28, seg=40, cap_start=True, cap_end=True)
+    # 소맷부리(arm_back_cuff, 위 레이어): 아래팔 끝쪽(몸 앞으로 나오는 부분) + 손. 시작은 반구(규칙 2).
+    # arm_back(아래 레이어)은 소맷부리 밑으로 겹침 여유(K0~0.92)를 갖되 그 구간 반지름을 82% 로 줄여, 두 파츠의
+    # 외곽선이 나란히 겹쳐 먹선이 두 겹(6px)으로 뭉치지 않게 아래 레이어 선을 소맷부리 채움 밑으로 숨긴다.
+    K0 = 0.74
+    _, _, tpts_b = tube(path_b, sleeve_r, n=56, seg=40)
+
+    def back_r(t):
+        u = min(1.0, max(0.0, (t - 0.70) / 0.10))
+        return sleeve_r(t) * (1 - 0.18 * u * u * (3 - 2 * u))
+
+    upper = [p for k, p in enumerate(tpts_b) if k / (len(tpts_b) - 1) <= 0.92]
+    tv, tf, _ = tube(upper, lambda t: back_r(0.92 * t), n=48, seg=40, cap_start=True, cap_end=True,
+                     round_start=True)
     sleeve_b = _mesh(coll, "arm_back_sleeve", tv, tf, ROBE, "dojeon.robe", smooth="sides")
-    cap_v, cap_f = uv_sphere(path_b[0], sleeve_r(0.0) * 1.04, seg=40, rings=20)
-    cap_b_ob = _mesh(coll, "arm_back_cap", cap_v, cap_f, ROBE, "dojeon.robe")
-    for ob in (sleeve_b, cap_b_ob):
-        sc.parent_keep(ob, pv_back)
-        sc.register_part(ob, "arm_back", "armBack", Z["arm_back"])
-    # 소맷부리: 아래팔 뒤쪽 45% + 둥근 팔꿈치 쪽 캡 + 손
-    K0 = 0.55
+    sc.parent_keep(sleeve_b, pv_back)
+    sc.register_part(sleeve_b, "arm_back", "armBack", Z["arm_back"])
     sub = [p for k, p in enumerate(tpts_b) if k / (len(tpts_b) - 1) >= K0]
-    cv3, cf3, cpts = tube(sub, lambda t: sleeve_r(K0 + (1 - K0) * t), n=16, seg=40, cap_start=True,
-                          cap_end=True)
+    cv3, cf3, cpts = tube(sub, lambda t: sleeve_r(K0 + (1 - K0) * t) * (1 - (1 - CUFF_SCALE[1]) * t), n=32,
+                          seg=40, cap_start=True, cap_end=True, round_start=True)
     cuff = _mesh(coll, "arm_back_cuff_sleeve", cv3, cf3, ROBE, "dojeon.robe", smooth="sides")
-    ecv, ecf = uv_sphere(sub[0], sleeve_r(K0) * 1.04, seg=40, rings=20)
-    elbow = _mesh(coll, "arm_back_cuff_cap", ecv, ecf, ROBE, "dojeon.robe")
-    hand_b_c = cpts[-1] + (cpts[-1] - cpts[-2]).normalized() * 0.05
-    hv3, hf3 = uv_sphere(hand_b_c, 0.10, seg=32, rings=16)
+    hand_b_c = Vector((HAND_X[1] - 0.02, scroll_c.y + 0.03, scroll_c.z))
+    hv3, hf3 = uv_sphere(hand_b_c, 0.075, seg=32, rings=16)
     hand_b = _mesh(coll, "arm_back_hand", hv3, hf3, SKIN, "dojeon.skin")
-    for ob in (cuff, elbow, hand_b):
+    for ob in (cuff, hand_b):
         sc.parent_keep(ob, pv_back)
         sc.register_part(ob, "arm_back_cuff", "armBack", Z["arm_back_cuff"])
 
     # ── 소품: 두루마리(두 손 앞, 가로) ─────────────────
     pv_prop = sc.pivot_empty(NAME, "prop", tuple(hand_f_c), parent=pv_front)
     axis = Vector((1.0, 0.10, 0.0))
-    paper_v, paper_f = cylinder(scroll_c, axis, 0.085, 0.33)
+    paper_v, paper_f = cylinder(scroll_c, axis, 0.08, 0.27)
     paper = _mesh(coll, "scroll_paper", paper_v, paper_f, PAPER, "dojeon.paper", smooth="sides")
     knobs = []
     for s in (-1, 1):
-        kv, kf = cylinder(scroll_c + axis.normalized() * s * 0.36, axis, 0.098, 0.03, seg=40)
+        kv, kf = cylinder(scroll_c + axis.normalized() * s * 0.30, axis, 0.092, 0.03, seg=40)
         knobs.append(_mesh(coll, f"scroll_knob{s:+d}", kv, kf, GOLD_DARK, "dojeon.gold_dark", smooth="sides"))
-    tv4, tf4 = cylinder(scroll_c + axis.normalized() * 0.03, axis, 0.089, 0.02, seg=40)
+    tv4, tf4 = cylinder(scroll_c + axis.normalized() * 0.03, axis, 0.084, 0.02, seg=40)
     tie = _mesh(coll, "scroll_tie", tv4, tf4, VERMILION, "dojeon.vermilion", smooth="sides")
     for ob in (paper, *knobs, tie):
         sc.parent_keep(ob, pv_prop)

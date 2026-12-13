@@ -4,7 +4,8 @@ import os
 
 __all__ = [
     "hex_to_linear", "line_widths", "camera_view_to_canvas", "compose", "images_match",
-    "alpha_bbox_height", "touches_edge", "outline_width", "color_share", "make_halo",
+    "alpha_bbox_height", "touches_edge", "outline_width", "ink_outline_width", "color_share", "make_halo",
+    "pinholes", "enclosed_transparent",
     "build_rig", "write_index_ts", "save_webp_lossless", "save_sheet", "budget_bytes",
     "validate_rig", "FACE_ROLES", "MAX_WEBP_DIM",
 ]
@@ -86,6 +87,55 @@ def outline_width(img, row, side, fill_hex):
             return float(width)
         width += px[3] / 255.0
     raise ValueError("fill color not found in row")
+
+
+def ink_outline_width(img, row, side, fill_hex, ink_hex="#1d1611"):
+    """outline_width 처럼 바깥(side)에서 채움색(α255·오차 0)까지 훑되, 각 픽셀을 α/255 × 먹 비율로 센다.
+    먹 비율 = 색을 채움→먹 선분에 투영한 값(0..1). 순수 먹 픽셀(가장자리의 반투명 포함)은 α/255 그대로라
+    outline_width 와 같고, 선과 채움 사이의 섞인 α255 픽셀만 먹 비율만큼 센다(outline_width 는 1 로 센다 —
+    채움 97% 짜리 픽셀까지 1px 로 세어 실제 4.3px 선을 5.3px 로 읽는다, Task 14 실측). 값 ≤ outline_width.
+    채움색이 없으면 ValueError."""
+    import numpy as np
+    a = np.asarray(img.convert("RGBA"))[row].astype(float)
+    if side == "right":
+        a = a[::-1]
+    elif side != "left":
+        raise ValueError("side must be 'left' or 'right'")
+    f = np.array(_rgb(fill_hex), float)
+    d = np.array(_rgb(ink_hex), float) - f
+    width = 0.0
+    for px in a:
+        if px[3] == 255 and np.array_equal(px[:3], f):
+            return float(width)
+        t = float(np.clip(np.dot(px[:3] - f, d) / np.dot(d, d), 0.0, 1.0))
+        width += px[3] / 255.0 * t
+    raise ValueError("fill color not found in row")
+
+
+def pinholes(alpha):
+    """bool 배열: α<128 이면서 4방향 이웃이 모두 α≥128 인 픽셀(캔버스 밖 이웃은 투명으로 본다)."""
+    import numpy as np
+    o = np.asarray(alpha) >= 128
+    p = np.pad(o, 1, constant_values=False)
+    nb = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    return (~o) & nb
+
+
+def enclosed_transparent(transparent):
+    """bool 배열 transparent 중, 캔버스 테두리에서 transparent 위로 4방향 채우기를 해도 닿지 않는 픽셀(둘러싸인 구멍).
+    주의: Image.fromarray 이미지는 numpy 버퍼를 읽기 전용으로 공유해 ImageDraw.floodfill 결과가 반영되지 않는다
+    (Task 14 에서 겪음) → .copy() 한 이미지에 채운다."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    t = np.asarray(transparent, dtype=bool)
+    h, w = t.shape
+    m = np.zeros((h + 2, w + 2), np.uint8)
+    m[1:-1, 1:-1] = np.where(t, 255, 0)
+    m[0, :] = m[-1, :] = 255
+    m[:, 0] = m[:, -1] = 255
+    im = Image.fromarray(m, "L").copy()
+    ImageDraw.floodfill(im, (0, 0), 128)
+    return np.asarray(im)[1:-1, 1:-1] == 255
 
 
 def color_share(img, hexes):
