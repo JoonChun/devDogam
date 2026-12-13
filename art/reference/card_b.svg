@@ -1,0 +1,60 @@
+<svg viewBox="0 0 320 280" xmlns="http://www.w3.org/2000/svg" width="320" height="280">
+<defs>
+ <filter id="paper"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="4"/><feColorMatrix values="0 0 0 0 0.45  0 0 0 0 0.36  0 0 0 0 0.22  0 0 0 0.10 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+ <filter id="brush" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="2"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter>
+ <filter id="wash"><feTurbulence baseFrequency="0.02" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="6"/><feGaussianBlur stdDeviation="0.6"/></filter>
+</defs>
+<rect width="320" height="280" fill="#efe4c8"/>
+<rect width="320" height="280" fill="#efe4c8" filter="url(#paper)"/>
+<!-- 병풍 (일월오봉도, 수묵 채색) -->
+<g filter="url(#brush)">
+ <rect x="150" y="22" width="150" height="110" rx="2" fill="#f6eed8" stroke="#2a1f17" stroke-width="2.5"/>
+ <g filter="url(#wash)">
+  <path d="M152 120 L180 70 L200 98 L225 50 L250 98 L268 72 L298 120 Z" fill="#4f8a6a" opacity=".85"/>
+  <path d="M152 120 L298 120 L298 130 L152 130Z" fill="#5d93b5" opacity=".8"/>
+ </g>
+ <path d="M152 120 L180 70 L200 98 L225 50 L250 98 L268 72 L298 120" fill="none" stroke="#2a1f17" stroke-width="2" stroke-linejoin="round"/>
+ <circle cx="178" cy="44" r="9" fill="#e9e4d4" stroke="#2a1f17" stroke-width="1.6"/>
+ <circle cx="272" cy="44" r="9" fill="#c8452f" stroke="#2a1f17" stroke-width="1.6"/>
+</g>
+<!-- 바닥 먹선 -->
+<path d="M10 236 Q160 228 310 238" stroke="#2a1f17" stroke-width="2" fill="none" opacity=".5" filter="url(#brush)"/>
+<ellipse cx="96" cy="240" rx="58" ry="8" fill="#2a1f17" opacity=".12"/>
+<!-- 정도전 chibi -->
+<g filter="url(#brush)" stroke="#1d1611" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+ <!-- 관복 -->
+ <path d="M50 238 Q48 180 72 160 L120 160 Q144 180 142 238 Z" fill="#2c5f8d"/>
+ <path d="M60 238 Q58 196 72 176" fill="none" stroke-width="1.8" opacity=".6"/>
+ <path d="M132 238 Q134 196 120 176" fill="none" stroke-width="1.8" opacity=".6"/>
+ <!-- 흉배 -->
+ <rect x="80" y="186" width="32" height="28" fill="#b98a2e"/>
+ <path d="M86 206 Q96 192 106 206" fill="none" stroke-width="1.8"/>
+ <!-- 깃 -->
+ <path d="M80 160 L96 186 L112 160" fill="#f4ecd8"/>
+ <!-- 각대 -->
+ <path d="M54 222 Q96 230 138 222" fill="none" stroke="#d8b13a" stroke-width="5"/>
+ <!-- 소매 + 손(홀) -->
+ <path d="M58 196 Q40 206 50 222 L72 222 Z" fill="#285579"/>
+ <path d="M134 196 Q152 206 142 222 L120 222 Z" fill="#285579"/>
+ <rect x="90" y="196" width="12" height="40" rx="3" fill="#efe1c0" transform="rotate(-8 96 216)"/>
+ <!-- 얼굴 -->
+ <ellipse cx="96" cy="118" rx="44" ry="42" fill="#f6d9b4"/>
+ <!-- 사모 -->
+ <path d="M60 92 Q62 58 96 56 Q130 58 132 92 Z" fill="#221a14"/>
+ <path d="M58 92 L134 92 L134 100 L58 100 Z" fill="#221a14"/>
+ <path d="M60 80 Q30 70 22 84 Q34 92 60 88" fill="#221a14"/>
+ <path d="M132 80 Q162 70 170 84 Q158 92 132 88" fill="#221a14"/>
+</g>
+<!-- 얼굴 디테일 (번짐 없이) -->
+<g stroke="#1d1611" stroke-linecap="round" fill="none">
+ <path d="M74 120 q6 -6 12 0" stroke-width="3"/>
+ <path d="M106 120 q6 -6 12 0" stroke-width="3"/>
+ <path d="M90 140 q6 4 12 0" stroke-width="2.4"/>
+ <path d="M70 108 l14 -3 M122 108 l-14 -3" stroke-width="2.2"/>
+</g>
+<ellipse cx="72" cy="134" rx="7" ry="4" fill="#e88f7e" opacity=".55"/>
+<ellipse cx="120" cy="134" rx="7" ry="4" fill="#e88f7e" opacity=".55"/>
+<!-- 낙관 -->
+<rect x="280" y="244" width="22" height="22" fill="#b5302a" opacity=".85" filter="url(#brush)"/>
+<text x="291" y="260" text-anchor="middle" font-size="12" fill="#f6eed8" font-family="serif">道</text>
+</svg>
