@@ -3,10 +3,12 @@
 
 import rig_implementer_yeongsil from "./implementer-yeongsil.json";
 import rig_planner_dojeon from "./planner-dojeon.json";
+import rig_reviewer_sunsin from "./reviewer-sunsin.json";
 
 import type { ManagerName, RigData } from "@/lib/rig/types";
 
 export const RIGS: Partial<Record<ManagerName, RigData>> = {
   "implementer-yeongsil": rig_implementer_yeongsil as RigData,
   "planner-dojeon": rig_planner_dojeon as RigData,
+  "reviewer-sunsin": rig_reviewer_sunsin as RigData,
 };

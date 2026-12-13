@@ -7,7 +7,8 @@
   1. meta.json·파츠 PNG 읽기 → compose 로 합성 미리보기(기본 표시 상태: 감은 눈·^^ 눈·벌린 입 제외)
   2. --verify: 두 빌드 폴더의 PNG 이름 집합·모든 PNG(images_match + 바이트)·meta.json 이 같아야 한다(결정성)
   3. 화풍 수치(§5.0, 계획 Step 3): 캐릭터 bbox 높이 = 캔버스의 0.75~0.85, 몸통 중간 줄 외곽선 폭 =
-     line_widths(H)["outer"] ±20%(rigkit.ink_outline_width, 가운데에서 가까운 단령 외곽 5줄 평균, 양쪽), color_share(body, [단령, 깃, 먹선]) ≥ 0.9, 가장자리 안 닿음
+     line_widths(H)["outer"] ±20%(rigkit.ink_outline_width, 가운데에서 가까운 외곽 5줄 평균, 양쪽 — 외곽 채움색은 meta.json outline_fills),
+     color_share(body, meta.json body_colors) ≥ 0.9, 가장자리 안 닿음
   4. ±8° 구멍 검사(관문 뒤 확정 정의): 회전 그룹(head ±4°, armFront·armBack·prop ±8°)마다 그 그룹 파츠만
      피벗 기준 BICUBIC 회전 → 전체 합성 → 피벗 반경 16px 안에서
        (a) α<128 이면서 4방향 이웃이 모두 α≥128 인 픽셀
@@ -42,17 +43,26 @@ HOLE_RADIUS = 16
 BBOX_RANGE = (0.75, 0.85)
 LINE_TOL = 0.20
 SHARE_MIN = 0.90
-# 인물별 body 파츠 색(단령·깃·먹선)
-BODY_COLORS = {
-    "planner-dojeon": ["#2C5F8D", "#f4ecd8", "#1d1611"],
-    "implementer-yeongsil": ["#B8651E", "#f4ecd8", "#1d1611"],
-}
-# 외곽선 폭을 잴 때 '단령 외곽'으로 인정하는 채움색(첫째 = 몸통). 소매를 한 톤 짙게 칠한 인물은 소매색도 넣는다 —
-# 소매가 몸통 중간 줄의 실루엣이 되는데, 짙은 소매색은 먹↔몸통색 선분 근처라 몸통색만으로 재면 소매 전체를 먹으로 센다.
-OUTLINE_FILLS = {
-    "implementer-yeongsil": ["#B8651E", "#9e5619"],
-}
+# 인물별 화풍 검사 색은 인물 모듈이 선언하고(OUTLINE_FILLS·BODY_COLORS) render_parts 가 meta.json 에 쓴다:
+#   body_colors   = body 파츠 color_share 기대 색(첫째 = 몸통 바탕)
+#   outline_fills = 외곽선 폭을 잴 때 '외곽'으로 인정하는 채움색 [{hex,label}] (첫째 = 몸통). 없으면 body_colors[0].
+# 소매·갑주 테두리처럼 몸통 중간 줄의 실루엣이 되는 다른 채움색도 넣는다 — 짙은 채움색은 먹↔몸통색 선분 근처라
+# 몸통색만으로 재면 그 면 전체를 먹으로 센다. 대신 채움색은 먹과 충분히 달라야 한다(FILL_MIN_CONTRAST).
+FILL_MIN_CONTRAST = 2.5  # 관문 2 기준(먹선 대비 ≥2.5:1). 먹에 가까운 색을 채움으로 넣어 검사를 느슨하게 하지 못하게
 INK = "#1d1611"
+
+
+def _lum(hexc):
+    def ch(v):
+        c = v / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def contrast(a, b):
+    la, lb = sorted((_lum(a), _lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
 
 
 class Fail(Exception):
@@ -117,9 +127,9 @@ def style_metrics(name, meta, imgs, preview):
     if not BBOX_RANGE[0] <= ratio <= BBOX_RANGE[1]:
         errs.append(f"bbox height ratio {ratio:.4f} outside {BBOX_RANGE}")
 
-    colors = BODY_COLORS.get(name)
-    if colors is None:
-        raise Fail(f"no BODY_COLORS for {name}")
+    colors = meta.get("body_colors")
+    if not colors:
+        raise Fail(f"meta.json has no body_colors for {name} (character module BODY_COLORS)")
     fill = colors[0]
     target = line_widths(H)["outer"]
     # 몸통 중간 줄 = body 파츠 bbox 의 가운데 줄에서 가까운 5줄(양쪽 따로). 그 줄의 바깥 끝이 단령(몸통·소매)의
@@ -133,7 +143,14 @@ def style_metrics(name, meta, imgs, preview):
     pa = np.asarray(preview).astype(float)
     k_rgb = np.array([int(INK[i:i + 2], 16) for i in (1, 3, 5)], float)
 
-    fills = OUTLINE_FILLS.get(name, [fill])
+    decl = meta.get("outline_fills") or [{"hex": fill, "label": "body(fallback)"}]
+    fills = [d["hex"] for d in decl]
+    labels = {d["hex"]: d["label"] for d in decl}
+    for d in decl:
+        c = contrast(d["hex"], INK)
+        log(f"STYLE outline fill {d['hex']} ({d['label']}) contrast_vs_ink={c:.2f}")
+        if c < FILL_MIN_CONTRAST:
+            raise Fail(f"outline fill {d['hex']} ({d['label']}) contrast {c:.2f} < {FILL_MIN_CONTRAST} — too close to ink")
     f_rgbs = [np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], float) for h in fills]
 
     def robe_edge(row, side):
@@ -170,7 +187,7 @@ def style_metrics(name, meta, imgs, preview):
         ws = [ink_outline_width(preview, r, side, f) for r, f in picked]
         w = sum(ws) / len(ws)
         ok = lo <= w <= hi
-        log(f"STYLE outline body_mid={mid} rows={rows} side={side} fills={[f for _, f in picked]} "
+        log(f"STYLE outline body_mid={mid} rows={rows} side={side} fills={[f'{f}({labels[f]})' for _, f in picked]} "
             f"ink_weighted={[round(x, 3) for x in ws]} "
             f"mean={w:.3f}px target={target:.3f} range=[{lo:.3f},{hi:.3f}] {'ok' if ok else 'FAIL'} "
             f"(info rigkit.outline_width={raw})")

@@ -42,6 +42,10 @@ GOLD = "#d8b13a"
 GOLD_DARK = "#b98a2e"
 BLUSH = "#e88f7e"
 
+# postprocess 화풍 검사용(meta.json 으로 넘긴다). 몸통 중간 줄의 실루엣은 한 톤 짙은 소매라 소매색도 외곽 채움색.
+OUTLINE_FILLS = [(ROBE, "robe"), (SLEEVE, "sleeve")]
+BODY_COLORS = [ROBE, COLLAR, sc.INK]
+
 N = 1.0                                 # 가까운 쪽 부호(+X). 정도전은 -1
 HEAD_YAW = math.radians(13.0)           # 정도전 -13° 의 거울
 

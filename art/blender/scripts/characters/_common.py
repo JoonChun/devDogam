@@ -159,10 +159,12 @@ def cylinder(center, axis, radius, half_len, seg=40):
     return verts, faces
 
 
-def build_face(head, head_c, head_r, yaw, z, h_px, blush_hex, nose_sign=1.0):
+def build_face(head, head_c, head_r, yaw, z, h_px, blush_hex, nose_sign=1.0, brow_lat=(0.035, 0.0)):
     """매니저 공통 얼굴(face_ink: 잉크 Emission 커브·원판, Freestyle 제외, 그룹 head).
     head = 머리 메시(월드 행렬 = 단위, 대기 자세), head_c·head_r = 머리 구, yaw = 머리 회전 3x3(얼굴 방향),
-    z = 파츠 z 표. nose_sign = 코 획 기울기 방향(facing left 인물은 -1 로 좌우를 뒤집는다). 뜬 세로 타원 눈·감은 눈 ∪·^^ 눈 ∩·거의 수평에 안쪽이 낮은 눈썹·옅은 볼터치·작은 입·벌린 입·코 획."""
+    z = 파츠 z 표. nose_sign = 코 획 기울기 방향(facing left 인물은 -1 로 좌우를 뒤집는다).
+    brow_lat = 눈썹 (안쪽 끝, 바깥 끝) 위도(rad). 기본값은 정도전·장영실 그대로. 이순신은 안쪽을 낮춰 결연하게.
+    blush_hex = None 이면 볼터치 파츠를 만들지 않는다(이순신: 볼터치 없음). 뜬 세로 타원 눈·감은 눈 ∪·^^ 눈 ∩·거의 수평에 안쪽이 낮은 눈썹·옅은 볼터치·작은 입·벌린 입·코 획."""
     face_coll = sc.face_ink_collection(bpy.context.scene)
 
     def on_head(lon, lat, lift=1.012):
@@ -202,10 +204,11 @@ def build_face(head, head_c, head_r, yaw, z, h_px, blush_hex, nose_sign=1.0):
                          "eyes_happy", "head", z["eyes_happy"], role="eyes-happy")
         # 눈썹: 거의 수평, 안쪽(코 쪽) 끝이 약간 낮다(결연·차분)
         inner, outer = s * (EYE_LON - 0.15), s * (EYE_LON + 0.13)
-        sc.register_part(sc.ink_curve(f"brow{s:+d}", arc(inner, outer, 0.035, 0.0, 0.0, n=5), head, h_px),
-                         "brows", "head", z["brows"])
-        sc.register_part(disc(f"blush{s:+d}", s * 0.64, -0.50, 0.085, 0.048, blush_hex, "blush"),
-                         "blush", "head", z["blush"])
+        sc.register_part(sc.ink_curve(f"brow{s:+d}", arc(inner, outer, brow_lat[0], brow_lat[1], 0.0, n=5),
+                                      head, h_px), "brows", "head", z["brows"])
+        if blush_hex is not None:
+            sc.register_part(disc(f"blush{s:+d}", s * 0.64, -0.50, 0.085, 0.048, blush_hex, "blush"),
+                             "blush", "head", z["blush"])
     sc.register_part(sc.ink_curve("mouth", arc(-0.085, 0.085, -0.63, -0.63, 0.0, n=5), head, h_px),
                      "mouth", "head", z["mouth"], role="mouth")
     sc.register_part(disc("mouth_open", 0.0, -0.63, 0.06, 0.038, sc.INK, "ink"),

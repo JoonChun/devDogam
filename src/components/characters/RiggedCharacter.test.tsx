@@ -48,16 +48,30 @@ describe("RiggedCharacter — 마크업", () => {
     expect(html).toMatch(/width="1536"/);
   });
 
+  // 정약용 rig 는 Task 17 에서 생긴다 — 그때 이 폴백 테스트는 rig 없는 이름(또는 RIGS 목)으로 옮긴다
   it("rig 이 없으면 같은 박스의 SVG 폴백", () => {
-    const html = renderToString(<RiggedCharacter name="reviewer-sunsin" state={idle} />);
+    const html = renderToString(<RiggedCharacter name="ideator-yagyong" state={idle} />);
     expect(html.match(/<img/g)).toHaveLength(1);
-    expect(html).toContain('src="/characters/reviewer-sunsin.svg"');
+    expect(html).toContain('src="/characters/ideator-yagyong.svg"');
     expect(html).toContain('width="128"');
     expect(html).toContain('height="128"');
     expect(html).toContain('data-group="body"');
     expect(html).toMatch(/width:128px;height:128px/);
+    expect(html).toContain('aria-label="정약용"');
+    expect(html).toContain("--blink:5.9s");
+  });
+
+  it("이순신 실제 rig: 반려 파츠(두루마리·도장·인영) role 과 칼 그룹", () => {
+    const html = renderToString(<RiggedCharacter name="reviewer-sunsin" state={st("reject")} />);
     expect(html).toContain('aria-label="이순신"');
     expect(html).toContain("--blink:3.7s");
+    expect(html).toMatch(/src="\/characters\/reviewer-sunsin\/parts\/reject_scroll\.webp"[^>]*data-role="scroll"|data-role="scroll"[^>]*reject_scroll\.webp/);
+    expect(html).toMatch(/data-role="seal"/);
+    expect(html).toMatch(/data-role="seal-mark"/);
+    // 칼은 그룹 body(어떤 그룹 애니메이션에도 속하지 않음)
+    const swords = [...html.matchAll(/<img[^>]*sword_(?:back|front)\.webp[^>]*>/g)].map(m => m[0]);
+    expect(swords).toHaveLength(2);
+    for (const tag of swords) expect(tag).toContain('data-group="body"');
   });
 
   it("done 이면 data-face=happy, summoned 이면 talk, 그 외 rest", () => {

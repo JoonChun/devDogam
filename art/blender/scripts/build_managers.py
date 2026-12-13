@@ -8,6 +8,7 @@
 --only 가 없으면 characters/ 에 모듈 파일이 있는 인물만 만든다.
 """
 import importlib
+import json
 import os
 import sys
 
@@ -58,6 +59,11 @@ def main():
         scene.collection.children.link(coll)
         coll["rig_character"] = name
         coll["rig_facing"] = mod.FACING
+        # 화풍 검사용 색(render_parts → meta.json → postprocess). 문자열 배열은 IDProperty 로 못 넣어 JSON 문자열로 둔다.
+        coll["rig_style"] = json.dumps({
+            "outline_fills": [{"hex": h, "label": lab} for h, lab in mod.OUTLINE_FILLS],
+            "body_colors": list(mod.BODY_COLORS),
+        }, sort_keys=True)
         before = set(bpy.data.objects)
         mod.build(coll)
         new = set(bpy.data.objects) - before

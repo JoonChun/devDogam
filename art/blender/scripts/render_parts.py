@@ -8,6 +8,7 @@
   <part>.png   파츠마다 그 파츠 오브젝트만 보이게(다른 렌더 대상은 hide_render) 렌더한 RGBA
   _full.png    전신 렌더(검수용 차이 비교. 기준 그림은 파츠 합성본 — §5.2 모델링 규칙 1). --no-full 이면 생략
   meta.json    name·facing·canvas·h_px·px_per_unit·pivots(캔버스 px)·parts[{id,z,group,role}]
+               ·outline_fills[{hex,label}](첫째 = 몸통)·body_colors — 인물 모듈이 선언한 화풍 검사 색
 
 holdout 을 쓰지 않는다: 가려진 부분까지 다 그려야 파츠가 움직일 때 구멍이 안 생긴다(§5.2 렌더 규칙).
 Pillow 가 없으므로 합성·WebP·rig JSON 은 postprocess.py(시스템 python3)가 한다.
@@ -101,8 +102,11 @@ def main():
         for o, h in saved.items():
             o.hide_render = h
 
+    style = json.loads(coll["rig_style"]) if "rig_style" in coll else {}
     meta = {
         "name": name,
+        "outline_fills": style.get("outline_fills", []),
+        "body_colors": style.get("body_colors", []),
         "facing": coll["rig_facing"],
         "canvas": list(canvas),
         "h_px": float(scene["rig_h_px"]),

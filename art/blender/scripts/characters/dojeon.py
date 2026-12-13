@@ -42,6 +42,11 @@ BLUSH = "#e88f7e"
 VERMILION = "#b5302a"
 PAPER = "#f4ecd8"
 
+# postprocess 화풍 검사용(meta.json 으로 넘긴다). OUTLINE_FILLS = 외곽선 폭을 잴 때 '외곽'으로 인정하는 채움색
+# (첫째 = 몸통). BODY_COLORS = body 파츠 color_share 기대 색.
+OUTLINE_FILLS = [(ROBE, "robe")]
+BODY_COLORS = [ROBE, COLLAR, sc.INK]
+
 HEAD_YAW = math.radians(-13.0)
 
 # 파츠 z(유일). 뒤 → 앞
