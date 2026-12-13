@@ -171,15 +171,16 @@ export default function Page() {
         {/* 일월오봉도 배경 (z:0) */}
         <IlwolObongdo />
 
-        {/* 캐릭터 층 — 섹션이 좁으면 설계 폭(stage.w)으로 배치하고 왼쪽 위 기준으로 축소.
-            배경 단상은 같은 비율로 맞물린다(layout.stageOf). 넓으면 transform 없음(그대로). */}
+        {/* 캐릭터 층 — 섹션이 좁거나 낮으면 설계 크기(stage)로 배치하고 왼쪽 위 기준으로 축소.
+            배경 단상은 같은 비율로 맞물린다(layout.stageOf). scale 1 이면 섹션을 % 로 꽉 채워
+            SSR·첫 렌더(실측 전)에도 % 배치가 실제 섹션을 따른다. */}
         <div
           className="absolute left-0 top-0"
-          style={{
-            width: stage.w,
-            height: stage.h,
-            ...(stage.scale !== 1 && { transform: `scale(${stage.scale})`, transformOrigin: "0 0" }),
-          }}
+          style={
+            stage.scale === 1
+              ? { width: "100%", height: "100%" }
+              : { width: stage.w, height: stage.h, transform: `scale(${stage.scale})`, transformOrigin: "0 0" }
+          }
         >
         {/* 임금 (z:20) — v2.2: top 45%, 옥좌 단상 윗면(SVG y≈240~280) 정합, translate(-50%,-100%) */}
         <div

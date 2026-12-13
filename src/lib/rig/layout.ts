@@ -68,22 +68,25 @@ const DOJE_SIDE_GAP = 4;
 const BACK_ROW_SHIFT = 24;
 /** 뒷줄 클러스터 위쪽 = 라벨 아래 + 틈 */
 const BACK_ROW_GAP = 2;
-/** 뒷줄 클러스터와 국궁 박스 사이 가로 틈 */
-const BACK_ROW_BOW_GAP = 2;
+
 
 // ── 좁은 화면: 캐릭터 층 축소 ─────────────────────────────────────────────────
-// 박스·도제·라벨은 px 고정이라 섹션 폭이 좁으면 클러스터끼리 겹치고 가장자리 열이 잘린다.
-// 섹션 폭이 STAGE_MIN_W 보다 좁으면 캐릭터 층(임금·매니저·도제·말풍선)을 설계 폭 STAGE_MIN_W,
-// 같은 가로세로비의 설계 높이로 배치하고 scale(실제 폭/설계 폭)으로 줄인다. 넓으면 그대로(scale 1).
+// 박스·도제·라벨은 px 고정이라 섹션이 좁으면 클러스터끼리 겹치고 가장자리 열이 잘리며, 낮으면 국궁 박스
+// 아래끝이 뒷줄 도제 높이까지 내려온다(그걸 비키려 뒷줄을 밀면 앞줄 도제 열과 겹친다).
+// 섹션 폭이 STAGE_MIN_W 보다 좁거나 높이가 STAGE_MIN_H 보다 낮으면 캐릭터 층(임금·매니저·도제·말풍선)을
+// 같은 가로세로비로 키운 설계 크기(폭 ≥ STAGE_MIN_W, 높이 ≥ STAGE_MIN_H)에 배치하고 scale 로 줄인다.
+// 둘 다 넉넉하면 그대로(scale 1).
 
 /** 겹침·잘림 없이 배치되는 최소 설계 폭(px) */
 export const STAGE_MIN_W = 1152;
+/** 국궁 박스 아래끝(0.45H+1.1h+라벨)이 뒷줄 도제 위끝(0.7H+라벨+2)보다 위에 오는 최소 설계 높이(≈555.2) + 여유 */
+export const STAGE_MIN_H = 560;
 
 /** 캐릭터 층의 설계 크기와 축소 비율 */
 export function stageOf(section: { w: number; h: number }): { w: number; h: number; scale: number } {
-  if (section.w >= STAGE_MIN_W) return { w: section.w, h: section.h, scale: 1 };
-  const scale = section.w / STAGE_MIN_W;
-  return { w: STAGE_MIN_W, h: section.h / scale, scale };
+  const scale = Math.min(1, section.w / STAGE_MIN_W, section.h / STAGE_MIN_H);
+  if (scale === 1) return { w: section.w, h: section.h, scale: 1 };
+  return { w: section.w / scale, h: section.h / scale, scale };
 }
 
 export function isFrontRow(slot: Slot): boolean {
@@ -91,16 +94,10 @@ export function isFrontRow(slot: Slot): boolean {
 }
 
 /**
- * 도제 i 의 가운데 x 와 위쪽 y (발끝 기준 px).
- * 뒷줄: 섹션이 낮아(1280×521 등) 국궁 박스 아래쪽이 클러스터 높이까지 내려오면, 클러스터의 중앙 쪽 끝이
- * 국궁 박스(카펫 중앙선 ± box.w/2)를 넘지 않게 BACK_ROW_SHIFT 를 줄인다(넉넉한 높이에서는 그대로).
+ * 도제 i 의 가운데 x 와 위쪽 y (발끝 기준 px). 섹션 크기와 무관 — 겹치지 않는 설계 크기는 stageOf 가 보장
+ * (낮은 섹션에서 국궁 박스가 뒷줄 높이로 내려오는 일은 STAGE_MIN_H 로 막는다).
  */
-export function dojeCluster(
-  slot: Slot,
-  count: number,
-  box: { w: number; h: number },
-  section: { w: number; h: number },
-): { cx: number; top: number }[] {
+export function dojeCluster(slot: Slot, count: number, box: { w: number; h: number }): { cx: number; top: number }[] {
   const inward = slot.side === "left" ? 1 : -1; // 화면 중앙 쪽
   if (isFrontRow(slot)) {
     const side = box.w / 2 + DOJE_SIDE_GAP + DOJE_W / 2;
@@ -109,16 +106,8 @@ export function dojeCluster(
       top: -DOJE_H * (1 + (i % 2)),
     }));
   }
-  const top = LABEL_H + BACK_ROW_GAP;
-  let shift = BACK_ROW_SHIFT;
-  const bowBottom = bowFeetY(box, section) + LABEL_H - slot.top * section.h; // 발끝 기준
-  if (count > 0 && bowBottom > top) {
-    // 중앙 쪽 끝(발끝 기준) ≤ 국궁 박스 가장자리 - 틈 이 되도록 (inward 방향 거리로 계산)
-    const room = Math.abs(0.5 * section.w - slot.left * section.w) - box.w / 2 - BACK_ROW_BOW_GAP;
-    shift = Math.min(shift, room - (count * DOJE_W) / 2);
-  }
-  const start = (-(count - 1) * DOJE_W) / 2 + inward * shift;
-  return Array.from({ length: count }, (_, i) => ({ cx: start + i * DOJE_W, top }));
+  const start = (-(count - 1) * DOJE_W) / 2 + inward * BACK_ROW_SHIFT;
+  return Array.from({ length: count }, (_, i) => ({ cx: start + i * DOJE_W, top: LABEL_H + BACK_ROW_GAP }));
 }
 
 // ── 임금 단상 막대 (배경 SVG 의 옥좌 단상, Task 10b) ────────────────────────────
