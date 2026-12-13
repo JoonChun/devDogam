@@ -97,9 +97,14 @@ def _world_points(ob):
     return [ob.matrix_world @ Vector(c) for c in ob.bound_box]
 
 
-def fit_camera(cam, objects, h_px=H_PX, canvas=CANVAS):
-    """objects 의 카메라 평면 bbox 높이가 (h_px - 외곽선 굵기) 가 되도록 ortho_scale 을 정하고 중심을 맞춘다.
-    외곽선은 가장자리에 중심을 두므로 위아래로 절반씩 bbox 를 키운다. 반환·저장: px_per_unit."""
+FOOT_MARGIN_PX = 8.0      # 캔버스 바닥 ~ 지오메트리 밑단(외곽선 절반 포함 여유). 발끝 = 표시 박스 바닥(계획 카펫 규칙)
+
+
+def fit_camera(cam, objects, h_px=H_PX, canvas=CANVAS, foot_margin_px=FOOT_MARGIN_PX):
+    """objects 의 카메라 평면 bbox 높이가 (h_px - 외곽선 굵기) 가 되도록 ortho_scale 을 정한다.
+    외곽선은 가장자리에 중심을 두므로 위아래로 절반씩 bbox 를 키운다. 가로는 가운데, 세로는 밑단을 캔버스 바닥에서
+    foot_margin_px 위에 둔다(발이 표시 박스 바닥 = 접지 타원에 닿게; 위쪽 여백은 국궁 때 쓴다).
+    반환·저장: px_per_unit."""
     bpy.context.view_layer.update()
     inv = cam.matrix_world.inverted()
     pts = [inv @ p for ob in objects for p in _world_points(ob)]
@@ -111,7 +116,8 @@ def fit_camera(cam, objects, h_px=H_PX, canvas=CANVAS):
     if canvas[0] != canvas[1]:
         cam.data.sensor_fit = "VERTICAL"
     ppu = canvas[1] / cam.data.ortho_scale
-    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    cx = (max(xs) + min(xs)) / 2
+    cy = min(ys) + cam.data.ortho_scale / 2 - foot_margin_px / ppu
     cam.location = cam.matrix_world @ Vector((cx, cy, 0.0))
     bpy.context.view_layer.update()
     if (max(xs) - min(xs)) * ppu > canvas[0] - 8:
@@ -129,9 +135,13 @@ def find_camera(coll):
 
 # ── 머티리얼 ───────────────────────────────────────────
 def flat(name, hex):  # noqa: A002
-    """Emission 단색(빛에 반응하지 않음). 색은 scene-linear 로 넣는다. 같은 이름이면 재사용."""
+    """Emission 단색(빛에 반응하지 않음). 색은 scene-linear 로 넣는다. 같은 이름·같은 hex 면 재사용.
+    같은 이름인데 hex 가 다르면 ValueError — 공용 이름("ink"·"blush" 등)이 앞 인물의 색을 조용히 물려받지 않게."""
     m = bpy.data.materials.get(name)
     if m is not None:
+        stored = m.get("rig_hex")
+        if stored is None or stored.lower() != hex.lower():
+            raise ValueError(f"material {name!r} exists with hex {stored!r}, requested {hex!r}")
         return m
     m = bpy.data.materials.new(name)
     if not m.use_nodes:  # 5.x 에서는 항상 True(설정은 폐기 예정)
@@ -292,7 +302,13 @@ def pivot_empty(name, group, location, parent=None):
 
 
 def find_pivots(coll):
-    return {o["rig_pivot"]: o for o in coll.all_objects if o.type == "EMPTY" and "rig_pivot" in o}
+    out = {}
+    for o in coll.all_objects:
+        if o.type == "EMPTY" and "rig_pivot" in o:
+            if o["rig_pivot"] in out:
+                raise ValueError(f"find_pivots: duplicate pivot {o['rig_pivot']!r} in {coll.name}")
+            out[o["rig_pivot"]] = o
+    return out
 
 
 def _update(scene):
@@ -301,16 +317,26 @@ def _update(scene):
         vl.update()
 
 
+def character_collections(scene):
+    return [c for c in scene.collection.children if c.get("rig_character")]
+
+
 def project_pivots(scene, camera, canvas=CANVAS, coll=None):
-    """피벗 월드 위치 → 캔버스 px(원점 좌상단). coll 이 없으면 씬의 모든 피벗."""
+    """피벗 월드 위치 → 캔버스 px(원점 좌상단). coll 이 없으면 씬의 모든 피벗 — 단, 인물이 2명 이상이면
+    그룹 키(`head` 등)가 인물마다 겹치므로 coll 을 반드시 줘야 한다(ValueError). 같은 키가 두 번 나오면 ValueError."""
     _update(scene)
+    if coll is None and len(character_collections(scene)) > 1:
+        raise ValueError("project_pivots: scene has more than one character; pass coll")
     objs = coll.all_objects if coll is not None else scene.objects
     out = {}
     for o in objs:
         if o.type == "EMPTY" and "rig_pivot" in o:
+            key = o["rig_pivot"]
+            if key in out:
+                raise ValueError(f"project_pivots: duplicate pivot key {key!r} ({o.name})")
             v = world_to_camera_view(scene, camera, o.matrix_world.translation)
             x, y = camera_view_to_canvas((v.x, v.y), canvas)
-            out[o["rig_pivot"]] = [round(x, 2), round(y, 2)]
+            out[key] = [round(x, 2), round(y, 2)]
     return out
 
 
@@ -354,7 +380,7 @@ def find_bow_waist(coll):
 
 def set_bow_pose(t, coll=None):
     """국궁 포즈 t∈[0,1]: 허리를 22.5°×easeInOut(t) 숙이고 팔을 공수 자세로 보간. t=0 은 대기 자세 그대로.
-    coll 이 없으면 현재 씬의 모든 인물."""
+    coll 이 없으면 현재 씬의 모든 인물(포즈만 바꾸고 키를 돌려주지 않으므로 여러 명이어도 덮어쓸 값이 없다)."""
     e = ease_in_out(t)
     objs = coll.all_objects if coll is not None else bpy.context.scene.objects
     for o in objs:

@@ -1,10 +1,20 @@
-"""정도전(planner-dojeon) — 최소 모델(관문 1 스파이크 수준 형태). Task 14 가 실제 모델로 바꾼다.
+"""정도전(planner-dojeon) — 사모 + 흉배 없는 단령(#2C5F8D) + 두루마리. 관문 2 승인 시트(managers-sheet.svg 맨 왼쪽)를
+3D 단색·먹선으로 옮긴다. 2~2.5등신, 차분한 얼굴(뜬 타원 눈·안쪽이 낮은 눈썹·작은 입·옅은 볼터치).
 
-계층: root → pivot.body(발) → 몸(단령·깃)
-           → bow_waist(허리, 국궁) → pivot.head → 머리·사모 → 얼굴(face_ink)
-                                   → pivot.armFront → 소매·손 → pivot.prop → 두루마리
-                                   → pivot.armBack → 뒤 소매·손
-인물 앞 = 로컬 -Y, 가까운 팔(카메라 쪽, facing right) = 인물 오른쪽 = 로컬 -X.
+계층(대기 자세 = 공수 직전의 두루마리 든 자세):
+  root(rig_root) → pivot.body(발) → 단령 몸통·깃·각대
+                 → bow_waist(허리, 국궁) → pivot.head(목) → 머리·귀·코 / 사모 / 얼굴(face_ink)
+                                         → pivot.armFront(가까운 어깨) → 앞 소매·손 → pivot.prop(손) → 두루마리
+                                         → pivot.armBack(먼 어깨) → 뒤 소매(몸 뒤) + 뒤 소매 끝·손(몸 앞)
+인물 앞 = 로컬 -Y. facing right 카메라(yaw -35°)에서 가까운 쪽 = 인물 오른쪽 = 로컬 -X(화면 왼쪽).
+
+3/4 방향감(관문 2 보강): 몸통 단면을 납작한 타원으로 하고 깃·각대 매듭·두 손·두루마리를 앞(-Y)에 몰아
+몸 자체가 화면 오른쪽을 향해 보이게 한다. 사모는 몸 뒤쪽으로 물린 모체와 앞뒤로 얇은 날개가 원근 없이
+돌아가 보인다. 머리(얼굴·사모)는 몸보다 HEAD_YAW 만큼 화면 쪽으로 돌린다(임금=보는 사람을 향함).
+
+모델링 규칙(§5.2): 1 기준은 파츠 합성본 · 2 위 레이어 관절 끝은 둥근 캡(앞 어깨·뒤 소매 끝 팔꿈치) ·
+3 겹침 여유는 아래 레이어(몸통 윗단은 머리 밑까지, 뒤 소매는 몸 뒤로 길게) · 4 앞뒤가 엇갈리는 뒤팔은
+arm_back(몸 뒤)과 arm_back_cuff(몸 앞)으로 나눈다.
 """
 import math
 import os
@@ -13,7 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 import scene_common as sc  # noqa: E402
 
@@ -21,34 +31,47 @@ NAME = "planner-dojeon"
 FACING = "right"
 
 ROBE = "#2C5F8D"
-ROBE_DARK = "#285579"
 COLLAR = "#f4ecd8"
 SKIN = "#f6d9b4"
 SAMO = "#221a14"
+GOLD = "#d8b13a"
+GOLD_DARK = "#b98a2e"
 BLUSH = "#e88f7e"
-SCROLL = "#f4ecd8"
-SCROLL_ROD = "#b98a2e"
+VERMILION = "#b5302a"
+PAPER = "#f4ecd8"
+
+HEAD_YAW = math.radians(-13.0)
 
 # 파츠 z(유일). 뒤 → 앞
-Z = {"arm_back": 5, "body": 10, "head": 20, "blush": 21, "eyes_open": 22, "eyes_closed": 23,
-     "brows": 24, "mouth": 25, "hat": 30, "scroll": 38, "arm_front": 40}
+Z = {"arm_back": 5, "body": 10, "belt": 12, "arm_back_cuff": 15, "head": 20, "blush": 21, "eyes_open": 22,
+     "eyes_closed": 23, "eyes_happy": 24, "brows": 25, "mouth": 26, "mouth_open": 27, "hat": 30,
+     "arm_front": 40, "scroll": 45}
+
+# 몸통 단면 타원(앞뒤 납작)
+BODY_RY = 0.80
 
 
-def _mesh(coll, name, verts, faces, hexc, mat_name, smooth=True):
+# ── 기하 도우미 ─────────────────────────────────────────
+def _mesh(coll, name, verts, faces, hexc, mat_name, smooth=True, marks=()):
     me = bpy.data.meshes.new(name)
-    me.from_pydata(verts, [], faces)
+    me.from_pydata([tuple(v) for v in verts], [], faces)
     me.update()
+    if marks:
+        att = me.attributes.new("freestyle_edge", "BOOLEAN", "EDGE")
+        want = {tuple(sorted(e)) for e in marks}
+        for k, e in enumerate(me.edges):
+            if tuple(sorted(e.vertices)) in want:
+                att.data[k].value = True
     ob = bpy.data.objects.new(name, me)
     coll.objects.link(ob)
     me.materials.append(sc.flat(mat_name, hexc))
     for poly in me.polygons:
-        # smooth="sides": 옆면(사각형)만 매끈하게, 뚜껑은 평면
         poly.use_smooth = (len(poly.vertices) == 4) if smooth == "sides" else bool(smooth)
     return ob
 
 
-def uv_sphere(center, radius, scale=(1, 1, 1), seg=64, rings=32, zmin=None):
-    """UV 구(극점 정점 1개 — 복제하면 Freestyle 이 테두리로 본다). zmin 이면 그 아래를 지운 열린 반구."""
+def uv_sphere(center, radius, scale=(1, 1, 1), seg=64, rings=32, rot=None):
+    """UV 구(극점 정점 1개 — 복제하면 Freestyle 이 테두리로 본다). rot = 3x3 Matrix(스케일 뒤 회전)."""
     verts, faces = [(0.0, 0.0, 1.0)], []
     for i in range(1, rings):
         th = math.pi * i / rings
@@ -69,32 +92,95 @@ def uv_sphere(center, radius, scale=(1, 1, 1), seg=64, rings=32, zmin=None):
                 faces.append((idx(i, j), idx(i, j + 1), south))
             else:
                 faces.append((idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j)))
-    if zmin is not None:
-        keep = [k for k, v in enumerate(verts) if v[2] >= zmin - 1e-9]
-        remap = {k: n for n, k in enumerate(keep)}
-        faces = [tuple(remap[k] for k in f) for f in faces if all(k in remap for k in f)]
-        verts = [verts[k] for k in keep]
-    verts = [(center[0] + radius * scale[0] * x, center[1] + radius * scale[1] * y,
-              center[2] + radius * scale[2] * z) for x, y, z in verts]
-    return verts, faces
+    out = []
+    for x, y, z in verts:
+        v = Vector((radius * scale[0] * x, radius * scale[1] * y, radius * scale[2] * z))
+        if rot is not None:
+            v = rot @ v
+        out.append(Vector(center) + v)
+    return out, faces
 
 
-def frustum(r_bottom, r_top, z0, z1, seg=64):
-    verts = []
-    for z, rr in ((z0, r_bottom), (z1, r_top)):
+def lathe(profile, seg=72, ry=1.0, cap_bottom=True, cap_top=True):
+    """profile = [(z, r)] 아래→위. 단면 = 타원(x 반지름 r, y 반지름 r*ry). 각도 0 = 앞(-Y).
+    반환 verts, faces, ring(i, j) → 정점 번호."""
+    verts, faces = [], []
+    for z, r in profile:
         for j in range(seg):
-            ph = 2 * math.pi * j / seg
-            verts.append((rr * math.cos(ph), rr * math.sin(ph), z))
+            a = 2 * math.pi * j / seg
+            verts.append(Vector((r * math.sin(a), -r * ry * math.cos(a), z)))
+    n = len(profile)
+
+    def ring(i, j):
+        return i * seg + j % seg
+
+    for i in range(n - 1):
+        for j in range(seg):
+            faces.append((ring(i, j), ring(i, j + 1), ring(i + 1, j + 1), ring(i + 1, j)))
+    if cap_bottom:
+        faces.append(tuple(ring(0, j) for j in reversed(range(seg))))
+    if cap_top:
+        faces.append(tuple(ring(n - 1, j) for j in range(seg)))
+    return verts, faces, ring
+
+
+def _catmull(pts, n):
+    """Catmull-Rom 곡선 위 n 개 점(끝점 포함)."""
+    P = [pts[0] + (pts[0] - pts[1])] + list(pts) + [pts[-1] + (pts[-1] - pts[-2])]
+    out = []
+    segs = len(pts) - 1
+    for k in range(n):
+        u = k / (n - 1) * segs
+        i = min(int(u), segs - 1)
+        t = u - i
+        p0, p1, p2, p3 = P[i], P[i + 1], P[i + 2], P[i + 3]
+        out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+                          + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t))
+    return out
+
+
+def tube(path, radii, n=24, seg=40, cap_start=True, cap_end=True):
+    """path(제어점) 를 따라가는 원 단면 튜브. radii(t) → 반지름. 끝은 평면 뚜껑."""
+    pts = _catmull([Vector(p) for p in path], n)
+    verts, faces = [], []
+    prev_n = None
+    for k, p in enumerate(pts):
+        t = k / (n - 1)
+        d = (pts[min(k + 1, n - 1)] - pts[max(k - 1, 0)]).normalized()
+        if prev_n is None:
+            ref = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+            nrm = d.cross(ref).normalized()
+        else:  # 평행 이동 프레임(비틀림 없음)
+            nrm = (prev_n - d * prev_n.dot(d)).normalized()
+        prev_n = nrm
+        bin_ = d.cross(nrm).normalized()
+        r = radii(t)
+        for j in range(seg):
+            a = 2 * math.pi * j / seg
+            verts.append(p + (nrm * math.cos(a) + bin_ * math.sin(a)) * r)
+    for k in range(n - 1):
+        for j in range(seg):
+            a, b = k * seg + j, k * seg + (j + 1) % seg
+            faces.append((a, b, b + seg, a + seg))
+    if cap_start:
+        faces.append(tuple(reversed(range(seg))))
+    if cap_end:
+        faces.append(tuple(range((n - 1) * seg, n * seg)))
+    return verts, faces, pts
+
+
+def cylinder(center, axis, radius, half_len, seg=40):
+    axis = Vector(axis).normalized()
+    rot = axis.to_track_quat("Z", "Y").to_matrix()
+    verts = []
+    for z in (-half_len, half_len):
+        for j in range(seg):
+            a = 2 * math.pi * j / seg
+            verts.append(Vector(center) + rot @ Vector((radius * math.cos(a), radius * math.sin(a), z)))
     faces = [(j, (j + 1) % seg, seg + (j + 1) % seg, seg + j) for j in range(seg)]
     faces.append(tuple(reversed(range(seg))))
     faces.append(tuple(range(seg, 2 * seg)))
     return verts, faces
-
-
-def _oriented(verts, origin, direction):
-    """로컬 +Z 를 direction 으로 돌려 origin 에 놓는다."""
-    rot = Vector(direction).normalized().to_track_quat("Z", "Y").to_matrix()
-    return [tuple(Vector(origin) + rot @ Vector(v)) for v in verts]
 
 
 def build(collection):
@@ -103,36 +189,75 @@ def build(collection):
 
     root = bpy.data.objects.new("root", None)
     coll.objects.link(root)
+    root["rig_root"] = True
 
-    # ── 몸(단령 + 깃) ─────────────────────────────────
-    ROBE_H, R_BOT, R_TOP = 1.0, 0.64, 0.34
     pv_body = sc.pivot_empty(NAME, "body", (0.0, 0.0, 0.0), parent=root)
-    robe = _mesh(coll, "robe", *frustum(R_BOT, R_TOP, 0.0, ROBE_H), ROBE, "dojeon.robe", smooth="sides")
 
-    def robe_r(z):
-        return R_BOT + (R_TOP - R_BOT) * z / ROBE_H
+    # ── 몸통: 단령(타원 단면 돌림체). 윗단은 머리 밑으로 들어가 겹침 여유가 된다 ─────────
+    profile = [(0.00, 0.60), (0.04, 0.615), (0.30, 0.605), (0.50, 0.575), (0.66, 0.53), (0.78, 0.47),
+               (0.87, 0.39), (0.94, 0.29), (0.99, 0.18), (1.02, 0.08)]
+    SEG = 72
+    rv, rf, ring = lathe(profile, seg=SEG, ry=BODY_RY)
+    # 옆트임 주름선(edge mark): 앞에서 ±64°, 밑단~각대(그 위는 소매에 가려 색 비율만 깎는다)
+    marks = []
+    for jdeg in (-64, 64):
+        j = round(jdeg / 360 * SEG) % SEG
+        for i in range(0, 2):
+            marks.append((ring(i, j), ring(i + 1, j)))
+    robe = _mesh(coll, "robe", rv, rf, ROBE, "dojeon.robe", smooth="sides", marks=marks)
 
+    def robe_surface(a, z, lift=0.012):
+        """앞(-Y)에서 각도 a(rad), 높이 z 의 몸통 겉면 점(살짝 띄움)."""
+        for (z0, r0), (z1, r1) in zip(profile, profile[1:]):
+            if z0 <= z <= z1:
+                r = r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+                break
+        else:
+            r = profile[-1][1]
+        return Vector(((r + lift) * math.sin(a), -(r + lift) * BODY_RY * math.cos(a), z))
+
+    # 흰 깃(속옷 깃이 V 로 보임): 몸통 겉면을 따르는 삼각 띠. 오른쪽 섶이 위로 여며져 V 가 약간 왼쪽으로 기운다
     cv, cf = [], []
-    ROWS, COLS, Z_TOP, Z_APEX, W_TOP, EPS = 6, 8, 0.97, 0.60, 0.40, 0.02
-    for i in range(ROWS):
-        z = Z_TOP + (Z_APEX - Z_TOP) * i / ROWS
-        w = W_TOP * (1 - i / ROWS)
-        rr = robe_r(z) + EPS
+    ROWS, COLS = 8, 10
+    Z_TOP, Z_APEX = 0.985, 0.70
+    for i in range(ROWS + 1):
+        t = i / ROWS
+        z = Z_TOP + (Z_APEX - Z_TOP) * t
+        half = 0.50 * (1 - t) + 0.001
+        mid = -0.02 * t
         for j in range(COLS + 1):
-            phi = (-w / 2 + w * j / COLS) / rr
-            cv.append((rr * math.sin(phi), -rr * math.cos(phi), z))
-    for i in range(ROWS - 1):
+            a = mid - half + 2 * half * j / COLS
+            cv.append(robe_surface(a, z, 0.010))
+    for i in range(ROWS):
         for j in range(COLS):
             a = i * (COLS + 1) + j
             cf.append((a, a + COLS + 1, a + COLS + 2, a + 1))
-    cv.append((0.0, -(robe_r(Z_APEX) + EPS), Z_APEX))
-    apex, last = len(cv) - 1, (ROWS - 1) * (COLS + 1)
-    for j in range(COLS):
-        cf.append((last + j, apex, last + j + 1))
     collar = _mesh(coll, "collar", cv, cf, COLLAR, "dojeon.collar")
     for ob in (robe, collar):
         sc.parent_keep(ob, pv_body)
         sc.register_part(ob, "body", "body", Z["body"])
+
+    # 각대(금): 몸통 앞쪽 보이는 반만(뒤쪽 반은 단독 렌더에서 몸 위로 비쳐 보이므로 만들지 않는다)
+    bv, bf = [], []
+    A0, A1, NB = math.radians(-128), math.radians(58), 48
+    BELT_Z, BELT_H = 0.27, 0.085
+    for k in range(NB + 1):
+        a = A0 + (A1 - A0) * k / NB
+        sag = -0.05 * math.cos(a + math.radians(35)) ** 2 if abs(a + math.radians(35)) < math.pi / 2 else 0.0
+        for dz, lift in ((-BELT_H / 2, 0.022), (BELT_H / 2, 0.022)):
+            bv.append(robe_surface(a, BELT_Z + sag + dz, lift))
+        for dz in (BELT_H / 2, -BELT_H / 2):
+            bv.append(robe_surface(a, BELT_Z + sag + dz, -0.02))
+    for k in range(NB):
+        b0, b1 = 4 * k, 4 * (k + 1)
+        for q in range(4):
+            faces = (b0 + q, b0 + (q + 1) % 4, b1 + (q + 1) % 4, b1 + q)
+            bf.append(faces)
+    bf.append((3, 2, 1, 0))
+    bf.append(tuple(4 * NB + q for q in range(4)))
+    belt = _mesh(coll, "belt", bv, bf, GOLD, "dojeon.gold", smooth=False)
+    sc.parent_keep(belt, pv_body)
+    sc.register_part(belt, "belt", "body", Z["belt"])
 
     # ── 허리(국궁) ─────────────────────────────────────
     waist = bpy.data.objects.new("bow_waist", None)
@@ -140,62 +265,126 @@ def build(collection):
     waist.location = (0.0, 0.0, 0.35)
     sc.parent_keep(waist, root)
 
-    # ── 머리·사모 ──────────────────────────────────────
-    HEAD_C, HEAD_R = Vector((0.0, -0.02, 1.45)), 0.58
-    pv_head = sc.pivot_empty(NAME, "head", (0.0, -0.02, 0.93), parent=waist)
-    head = _mesh(coll, "head", *uv_sphere(HEAD_C, HEAD_R), SKIN, "dojeon.skin")
-    sc.parent_keep(head, pv_head)
-    sc.register_part(head, "head", "head", Z["head"])
+    # ── 머리 ───────────────────────────────────────────
+    HEAD_C, HEAD_R = Vector((0.0, -0.03, 1.55)), 0.64
+    yaw = Matrix.Rotation(HEAD_YAW, 3, "Z")
 
-    band = _mesh(coll, "samo_band", *frustum(0.49, 0.47, 1.79, 1.90), SAMO, "dojeon.samo", smooth="sides")
-    dome = _mesh(coll, "samo_dome", *uv_sphere(Vector((0, 0.05, 1.89)), 0.42, (1, 1, 0.92), zmin=0.0),
-                 SAMO, "dojeon.samo")
-    wings = [_mesh(coll, f"samo_wing{s:+d}",
-                   *uv_sphere(Vector((s * 0.66, 0.16, 1.97)), 1.0, (0.24, 0.035, 0.085), seg=48, rings=24),
-                   SAMO, "dojeon.samo") for s in (-1, 1)]
+    def hl(v):
+        """머리 로컬(앞 -Y) → 몸 좌표(HEAD_YAW 만큼 돌린 머리)."""
+        return HEAD_C + yaw @ (Vector(v) - HEAD_C)
+
+    pv_head = sc.pivot_empty(NAME, "head", (0.0, -0.03, 0.96), parent=waist)
+    hv, hf = uv_sphere(HEAD_C, HEAD_R)
+    head = _mesh(coll, "head", [hl(v) for v in hv], hf, SKIN, "dojeon.skin")
+    # 귀(가까운 쪽, 인물 오른쪽 = -X): 머리 옆에 반쯤 묻힌 납작 타원체
+    ev, ef = uv_sphere(HEAD_C + Vector((-0.635, 0.06, -0.08)), 1.0, (0.10, 0.13, 0.17), seg=32, rings=16)
+    ear = _mesh(coll, "ear", [hl(v) for v in ev], ef, SKIN, "dojeon.skin")
+    for ob in (head, ear):
+        sc.parent_keep(ob, pv_head)
+        sc.register_part(ob, "head", "head", Z["head"])
+
+    # ── 사모 ───────────────────────────────────────────
+    sv, sf, sring = lathe([(1.765, 0.625), (1.80, 0.63), (1.93, 0.60), (1.97, 0.585)], seg=72, ry=1.0)
+    # 띠 윗단 테두리에 edge mark → 모체와 띠 사이 안쪽 선(같은 먹색 사모라 선이 없으면 한 덩어리로 보인다)
+    band_marks = [(sring(3, j), sring(3, j + 1)) for j in range(72)]
+    band = _mesh(coll, "samo_band", [hl(v) for v in sv], sf, SAMO, "dojeon.samo", smooth="sides",
+                 marks=band_marks)
+    # 모체: 띠 위로 둥글게 솟는 돌림체(조금 뒤로 물림). 띠보다 좁다.
+    prof = [(1.95, 0.53)]
+    for k in range(13):
+        a = math.pi / 2 * k / 12
+        prof.append((2.08 + 0.36 * math.sin(a), 0.51 * math.cos(a) ** 0.9))
+    dv, df, _ = lathe(prof, seg=72, ry=0.96, cap_bottom=True, cap_top=False)
+    dv = [v + Vector((0.0, 0.06, 0.0)) for v in dv]
+    dome = _mesh(coll, "samo_dome", [hl(v) for v in dv], df, SAMO, "dojeon.samo", smooth=True)
+    wings = []
+    for s in (-1, 1):
+        # 날개: X 로 긴 타원체, 끝 쪽이 더 크고(물방울) 앞뒤로 얇다. 뿌리는 모체 안에 묻히고 끝이 살짝 들린다.
+        wv, wf = uv_sphere(Vector((0.0, 0.0, 0.0)), 1.0, seg=48, rings=24)
+        out = []
+        for v in wv:
+            x = v.x * s                         # 끝(+1) / 뿌리(-1)
+            grow = 0.62 + 0.38 * (x + 1) / 2
+            p = Vector((v.x * 0.33, v.y * 0.035, v.z * 0.125 * grow))
+            p = Matrix.Rotation(math.radians(-7) * s, 3, "Y") @ p
+            out.append(p + Vector((s * 0.66, 0.17, 2.04)))
+        wings.append(_mesh(coll, f"samo_wing{s:+d}", [hl(v) for v in out], wf, SAMO, "dojeon.samo"))
     for ob in (band, dome, *wings):
         sc.parent_keep(ob, pv_head)
         sc.register_part(ob, "hat", "head", Z["hat"])
 
-    # ── 팔 ─────────────────────────────────────────────
-    SLEEVE_LEN, R_TOP_S, R_END = 0.56, 0.13, 0.19
+    # ── 팔: 넓은 소매. 두 손을 배 앞에 모아 두루마리를 든다 ─────────────
+    HANDS_Z = 0.56
+    scroll_c = Vector((0.0, -0.66, HANDS_Z))
 
-    def arm(side, group, part):
-        shoulder = Vector((side * 0.36, -0.04, 0.84))
-        d = Vector((-side * 0.22, -0.30, -1.0)).normalized()
-        pv = sc.pivot_empty(NAME, group, tuple(shoulder), parent=waist)
-        cap = _mesh(coll, f"{part}_cap", *uv_sphere(shoulder, R_TOP_S, seg=48, rings=24), ROBE_DARK,
-                    "dojeon.sleeve")
-        sv, sf = frustum(R_END, R_TOP_S, -SLEEVE_LEN, 0.0, seg=48)
-        sleeve = _mesh(coll, f"{part}_sleeve", _oriented(sv, shoulder, -d), sf, ROBE_DARK, "dojeon.sleeve",
-                       smooth="sides")
-        hand_c = shoulder + d * (SLEEVE_LEN + 0.03) + Vector((-side * 0.03, -0.02, 0.0))
-        hand = _mesh(coll, f"{part}_hand", *uv_sphere(hand_c, 0.095, seg=32, rings=16), SKIN, "dojeon.skin")
-        for ob in (cap, sleeve, hand):
-            sc.parent_keep(ob, pv)
-            sc.register_part(ob, part, group, Z[part])
-        return pv, hand_c
+    def sleeve_r(t):
+        # 어깨 0.13 → 소맷부리 0.235: 아래로 갈수록 넓어지는 단령 소매(통소매)
+        return 0.13 + 0.105 * math.sin(min(1.0, t * 1.25) * math.pi / 2)
 
-    pv_front, hand_front = arm(-1, "armFront", "arm_front")
-    pv_back, _ = arm(1, "armBack", "arm_back")
+    def arm_path(side):
+        sh = Vector((side * 0.36, 0.0, 0.86))
+        return [sh, Vector((side * 0.53, -0.04, 0.71)), Vector((side * 0.56, -0.22, 0.57)),
+                Vector((side * 0.42, -0.46, 0.54)), Vector((side * 0.24, -0.60, HANDS_Z))]
 
-    # ── 소품: 두루마리(앞손) ───────────────────────────
-    pv_prop = sc.pivot_empty(NAME, "prop", tuple(hand_front), parent=pv_front)
-    axis = Vector((1.0, -0.2, 0.15))
-    body_v, body_f = frustum(0.07, 0.07, -0.16, 0.16, seg=32)
-    scroll = _mesh(coll, "scroll", _oriented(body_v, hand_front + Vector((0, -0.08, 0)), axis), body_f,
-                   SCROLL, "dojeon.scroll", smooth="sides")
-    rod_v, rod_f = frustum(0.035, 0.035, -0.2, 0.2, seg=24)
-    rod = _mesh(coll, "scroll_rod", _oriented(rod_v, hand_front + Vector((0, -0.08, 0)), axis), rod_f,
-                SCROLL_ROD, "dojeon.scroll_rod", smooth="sides")
-    for ob in (scroll, rod):
+    # 앞팔(인물 오른쪽 -X, 카메라 쪽): 통째로 몸 위(z 40). 어깨 끝은 둥근 캡.
+    path_f = arm_path(-1)
+    pv_front = sc.pivot_empty(NAME, "armFront", tuple(path_f[0]), parent=waist)
+    tv, tf, tpts = tube(path_f, sleeve_r, n=28, seg=40, cap_start=True, cap_end=True)
+    sleeve_f = _mesh(coll, "arm_front_sleeve", tv, tf, ROBE, "dojeon.robe", smooth="sides")
+    cap_v, cap_f = uv_sphere(path_f[0], sleeve_r(0.0) * 1.04, seg=40, rings=20)
+    cap_f_ob = _mesh(coll, "arm_front_cap", cap_v, cap_f, ROBE, "dojeon.robe")
+    hand_f_c = tpts[-1] + (tpts[-1] - tpts[-2]).normalized() * 0.05
+    hv2, hf2 = uv_sphere(hand_f_c, 0.10, seg=32, rings=16)
+    hand_f = _mesh(coll, "arm_front_hand", hv2, hf2, SKIN, "dojeon.skin")
+    for ob in (sleeve_f, cap_f_ob, hand_f):
+        sc.parent_keep(ob, pv_front)
+        sc.register_part(ob, "arm_front", "armFront", Z["arm_front"])
+
+    # 뒤팔(인물 왼쪽 +X): 몸 뒤로 지나는 위쪽(arm_back, z 5)과 몸 앞으로 나오는 소맷부리(arm_back_cuff, z 15)
+    path_b = arm_path(1)
+    pv_back = sc.pivot_empty(NAME, "armBack", tuple(path_b[0]), parent=waist)
+    tv, tf, tpts_b = tube(path_b, sleeve_r, n=28, seg=40, cap_start=True, cap_end=True)
+    sleeve_b = _mesh(coll, "arm_back_sleeve", tv, tf, ROBE, "dojeon.robe", smooth="sides")
+    cap_v, cap_f = uv_sphere(path_b[0], sleeve_r(0.0) * 1.04, seg=40, rings=20)
+    cap_b_ob = _mesh(coll, "arm_back_cap", cap_v, cap_f, ROBE, "dojeon.robe")
+    for ob in (sleeve_b, cap_b_ob):
+        sc.parent_keep(ob, pv_back)
+        sc.register_part(ob, "arm_back", "armBack", Z["arm_back"])
+    # 소맷부리: 아래팔 뒤쪽 45% + 둥근 팔꿈치 쪽 캡 + 손
+    K0 = 0.55
+    sub = [p for k, p in enumerate(tpts_b) if k / (len(tpts_b) - 1) >= K0]
+    cv3, cf3, cpts = tube(sub, lambda t: sleeve_r(K0 + (1 - K0) * t), n=16, seg=40, cap_start=True,
+                          cap_end=True)
+    cuff = _mesh(coll, "arm_back_cuff_sleeve", cv3, cf3, ROBE, "dojeon.robe", smooth="sides")
+    ecv, ecf = uv_sphere(sub[0], sleeve_r(K0) * 1.04, seg=40, rings=20)
+    elbow = _mesh(coll, "arm_back_cuff_cap", ecv, ecf, ROBE, "dojeon.robe")
+    hand_b_c = cpts[-1] + (cpts[-1] - cpts[-2]).normalized() * 0.05
+    hv3, hf3 = uv_sphere(hand_b_c, 0.10, seg=32, rings=16)
+    hand_b = _mesh(coll, "arm_back_hand", hv3, hf3, SKIN, "dojeon.skin")
+    for ob in (cuff, elbow, hand_b):
+        sc.parent_keep(ob, pv_back)
+        sc.register_part(ob, "arm_back_cuff", "armBack", Z["arm_back_cuff"])
+
+    # ── 소품: 두루마리(두 손 앞, 가로) ─────────────────
+    pv_prop = sc.pivot_empty(NAME, "prop", tuple(hand_f_c), parent=pv_front)
+    axis = Vector((1.0, 0.10, 0.0))
+    paper_v, paper_f = cylinder(scroll_c, axis, 0.085, 0.33)
+    paper = _mesh(coll, "scroll_paper", paper_v, paper_f, PAPER, "dojeon.paper", smooth="sides")
+    knobs = []
+    for s in (-1, 1):
+        kv, kf = cylinder(scroll_c + axis.normalized() * s * 0.36, axis, 0.098, 0.03, seg=40)
+        knobs.append(_mesh(coll, f"scroll_knob{s:+d}", kv, kf, GOLD_DARK, "dojeon.gold_dark", smooth="sides"))
+    tv4, tf4 = cylinder(scroll_c + axis.normalized() * 0.03, axis, 0.089, 0.02, seg=40)
+    tie = _mesh(coll, "scroll_tie", tv4, tf4, VERMILION, "dojeon.vermilion", smooth="sides")
+    for ob in (paper, *knobs, tie):
         sc.parent_keep(ob, pv_prop)
-        sc.register_part(ob, "scroll", "prop", Z["scroll"], role="scroll")
+        # role 없음: 정도전의 두루마리는 늘 보이는 소품(role "scroll" 은 반려 때만 나타나는 이순신 두루마리)
+        sc.register_part(ob, "scroll", "prop", Z["scroll"])
 
     # ── 공수 포즈 등록(국궁) ───────────────────────────
     sc.register_bow(waist, [
-        (pv_front, tuple(pv_front.location), (math.radians(-35), 0.0, math.radians(-25))),
-        (pv_back, tuple(pv_back.location), (math.radians(-35), 0.0, math.radians(25))),
+        (pv_front, tuple(pv_front.location), (math.radians(-20), 0.0, math.radians(-12))),
+        (pv_back, tuple(pv_back.location), (math.radians(-20), 0.0, math.radians(12))),
     ])
 
     # ── 얼굴(face_ink: Freestyle 제외, 그룹 head) ──────
@@ -203,6 +392,7 @@ def build(collection):
 
     def on_head(lon, lat, lift=1.012):
         dvec = Vector((math.sin(lon) * math.cos(lat), -math.cos(lon) * math.cos(lat), math.sin(lat)))
+        dvec = yaw @ dvec
         return HEAD_C + dvec * (HEAD_R * lift), dvec
 
     def disc(name, lon, lat, rx, ry, hexc, mat_name, seg=32):
@@ -224,20 +414,27 @@ def build(collection):
             pts.append(on_head(lon0 + (lon1 - lon0) * t, lat, 1.016)[0])
         return pts
 
-    EYE_LON, EYE_LAT = 0.30, -0.02
+    EYE_LON, EYE_LAT = 0.36, -0.20
     for s in (-1, 1):
-        sc.register_part(disc(f"eye_open{s:+d}", s * EYE_LON, EYE_LAT, 0.034, 0.052, sc.INK, "ink"),
+        lon = s * EYE_LON
+        sc.register_part(disc(f"eye_open{s:+d}", lon, EYE_LAT, 0.046, 0.068, sc.INK, "ink"),
                          "eyes_open", "head", Z["eyes_open"], role="eyes-open")
-        sc.register_part(sc.ink_curve(f"eye_closed{s:+d}",
-                                      arc(s * EYE_LON - 0.075, s * EYE_LON + 0.075, EYE_LAT, EYE_LAT, 0.018),
-                                      head, h_px),
+        sc.register_part(sc.ink_curve(f"eye_closed{s:+d}", arc(lon - 0.085, lon + 0.085, EYE_LAT - 0.01,
+                                                                EYE_LAT - 0.01, 0.022), head, h_px),
                          "eyes_closed", "head", Z["eyes_closed"], role="eyes-closed")
-        sc.register_part(sc.ink_curve(f"brow{s:+d}",
-                                      arc(s * (EYE_LON - 0.10), s * (EYE_LON + 0.10), 0.172, 0.182, 0.0, n=5),
-                                      head, h_px),
+        sc.register_part(sc.ink_curve(f"eye_happy{s:+d}", arc(lon - 0.095, lon + 0.095, EYE_LAT - 0.03,
+                                                               EYE_LAT - 0.03, -0.05), head, h_px),
+                         "eyes_happy", "head", Z["eyes_happy"], role="eyes-happy")
+        # 눈썹: 거의 수평, 안쪽(코 쪽) 끝이 약간 낮다(결연·차분)
+        inner, outer = s * (EYE_LON - 0.15), s * (EYE_LON + 0.13)
+        sc.register_part(sc.ink_curve(f"brow{s:+d}", arc(inner, outer, 0.035, 0.0, 0.0, n=5), head, h_px),
                          "brows", "head", Z["brows"])
-        sc.register_part(disc(f"blush{s:+d}", s * 0.50, -0.25, 0.07, 0.04, BLUSH, "blush"),
+        sc.register_part(disc(f"blush{s:+d}", s * 0.64, -0.50, 0.085, 0.048, BLUSH, "blush"),
                          "blush", "head", Z["blush"])
-    sc.register_part(sc.ink_curve("mouth", arc(-0.07, 0.07, -0.40, -0.40, 0.012), head, h_px),
+    sc.register_part(sc.ink_curve("mouth", arc(-0.085, 0.085, -0.63, -0.63, 0.0, n=5), head, h_px),
                      "mouth", "head", Z["mouth"], role="mouth")
+    sc.register_part(disc("mouth_open", 0.0, -0.63, 0.06, 0.038, sc.INK, "ink"),
+                     "mouth_open", "head", Z["mouth_open"], role="mouth-open")
+    sc.register_part(sc.ink_curve("nose", [on_head(0.035, -0.37, 1.016)[0], on_head(-0.01, -0.46, 1.016)[0]],
+                                  head, h_px), "head", "head", Z["head"])
     return root

@@ -112,13 +112,21 @@ def test_build_rig_matches_ts_shape():
     assert rig2["bow"] == {"src": "/s.webp", "frames": 12, "frameW": 256, "frameH": 256}
 
 
-def test_write_index_ts_empty_reproduces_current():
+def test_write_index_ts_reproduces_current():
+    """커밋된 index.ts 는 src/data/rigs 의 rig JSON 이름들로 write_index_ts 가 만든 결과와 같다."""
     p = ROOT / "src/data/rigs/index.ts"
+    names = sorted(f.stem for f in (ROOT / "src/data/rigs").glob("*.json"))
     import tempfile, os
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "index.ts")
-        write_index_ts([], out)
+        write_index_ts(names, out)
         assert open(out, encoding="utf-8").read() == p.read_text(encoding="utf-8")
+
+
+def test_write_index_ts_empty(tmp_path):
+    out = tmp_path / "index.ts"
+    write_index_ts([], str(out))
+    assert "export const RIGS: Partial<Record<ManagerName, RigData>> = {};\n" in out.read_text(encoding="utf-8")
 
 
 def test_write_index_ts_sorted(tmp_path):

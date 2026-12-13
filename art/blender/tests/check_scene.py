@@ -14,6 +14,8 @@ import sys
 import tempfile
 
 import bpy
+from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -183,6 +185,19 @@ for scene, coll in characters:
     if req(cam is not None, f"{tag} no camera"):
         req(cam.data.type == "ORTHO", f"{tag} camera {cam.data.type} != ORTHO")
         req(cam.get("rig_px_per_unit", 0) > 0, f"{tag} camera rig_px_per_unit missing")
+        req(cam.get("rig_facing") == coll.get("rig_facing"),
+            f"{tag} camera rig_facing {cam.get('rig_facing')!r} != collection {coll.get('rig_facing')!r}")
+        # 인물 앞(-Y, 루트 기준)이 화면에서 facing 쪽으로 투영되어야 한다
+        roots = [o for o in coll.all_objects if o.get("rig_root")]
+        if req(len(roots) == 1, f"{tag} expected exactly one root (rig_root), got {len(roots)}"):
+            bpy.context.view_layer.update()
+            mw = roots[0].matrix_world
+            o0 = mw @ Vector((0.0, 0.0, 1.0))
+            o1 = mw @ Vector((0.0, -1.0, 1.0))
+            dx = world_to_camera_view(scene, cam, o1).x - world_to_camera_view(scene, cam, o0).x
+            want = 1 if coll.get("rig_facing") == "right" else -1
+            req(dx * want > 0.05, f"{tag} forward (-Y) projects dx={dx:+.3f} (view units), "
+                                  f"not toward facing {coll.get('rig_facing')!r}")
         for o in face_objs & objs:
             if o.type == "CURVE":
                 want = o["rig_ink_px"] / 2.0 / cam["rig_px_per_unit"]
