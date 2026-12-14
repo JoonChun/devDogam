@@ -1,8 +1,9 @@
 // ── eventStore.ts — Zustand 이벤트 저장소 (PHASE-1-SPEC.md §4, M2.1) ─────────
 
 import { create } from "zustand";
-import { CHARACTERS } from "@/lib/characters";
+import { CHARACTERS, resolveAgentName } from "@/lib/characters";
 import type { AgentEvent, TaskBundle } from "@/types/events";
+import { ACTIVE_SAFETY_CAP_MS } from "@/lib/rig/constants";
 
 // ── 상태 타입 ────────────────────────────────────────────────────────────────
 
@@ -19,6 +20,10 @@ interface EventStoreState {
   isConnected: boolean;
   /** 도제별 마지막 이벤트 수신 시각 (ms). stale cleanup 판정용 */
   dojeLastSeen: Map<string, number>;
+  /** 마지막으로 addEvent 된 (이름이 해석된) 이벤트. addEvent 마다 새 참조 */
+  lastEvent: AgentEvent | null;
+  /** setConnected(true) 마다 +1 — 월드 드라이버가 재연결을 감지 */
+  connectionEpoch: number;
 }
 
 // ── 액션 타입 ────────────────────────────────────────────────────────────────
@@ -33,14 +38,16 @@ interface EventStoreActions {
   resetAll(): void;
   /** M2.2용 연결 상태 setter */
   setConnected(connected: boolean): void;
+  /** 진행 중 집합만 비움(재연결 리셋용): activeManagers·activeDojes·dojeLastSeen */
+  resetActive(): void;
 }
 
 // ── 상수 ─────────────────────────────────────────────────────────────────────
 
 const MAX_EVENTS = 200;
 const DROP_COUNT = 50;
-/** 도제 비활성 판정 임계값: 5분 */
-const STALE_DOJE_MS = 5 * 60 * 1000;
+/** 도제 비활성 판정 임계값: 월드 리듀서의 안전 상한(30분)과 같은 기준 */
+const STALE_DOJE_MS = ACTIVE_SAFETY_CAP_MS;
 
 // ── store ─────────────────────────────────────────────────────────────────────
 
@@ -53,10 +60,14 @@ export const useEventStore = create<EventStoreState & EventStoreActions>(
     currentTask: null,
     isConnected: false,
     dojeLastSeen: new Map<string, number>(),
+    lastEvent: null,
+    connectionEpoch: 0,
 
     // ── addEvent ──────────────────────────────────────────────────────────────
-    addEvent(event: AgentEvent) {
+    addEvent(rawEvent: AgentEvent) {
       const state = get();
+      // 기본 서브에이전트 이름(Plan·Explore 등)을 캐릭터 이름으로 정규화
+      const event = { ...rawEvent, agentName: resolveAgentName(rawEvent.agentName) };
 
       // 1) events 배열 업데이트 (최대 200개)
       let nextEvents = [...state.events, event];
@@ -190,6 +201,7 @@ export const useEventStore = create<EventStoreState & EventStoreActions>(
         activeDojes: nextDojes,
         currentTask: nextTask,
         dojeLastSeen: nextDojeLastSeen,
+        lastEvent: event,
       });
     },
 
@@ -202,12 +214,26 @@ export const useEventStore = create<EventStoreState & EventStoreActions>(
         currentTask: null,
         isConnected: false,
         dojeLastSeen: new Map<string, number>(),
+        lastEvent: null,
+        connectionEpoch: 0,
+      });
+    },
+
+    // ── resetActive ───────────────────────────────────────────────────────────
+    resetActive() {
+      set({
+        activeManagers: new Set<string>(),
+        activeDojes: new Set<string>(),
+        dojeLastSeen: new Map<string, number>(),
       });
     },
 
     // ── setConnected ──────────────────────────────────────────────────────────
     setConnected(connected: boolean) {
-      set({ isConnected: connected });
+      set((s) => ({
+        isConnected: connected,
+        connectionEpoch: connected ? s.connectionEpoch + 1 : s.connectionEpoch,
+      }));
     },
   })
 );

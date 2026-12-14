@@ -7,7 +7,11 @@ Claude Code가 서브에이전트를 호출할 때 자동으로 `devDogam/events
 - **`on-subagent-start.sh`**: 에이전트 호출 시작 → `agent_start` 이벤트 기록
 - **`on-subagent-stop.sh`**: 에이전트 응답 완료 → `agent_end` 이벤트 기록
 
-이 훅들은 `.claude/settings.local.json`에 등록되어 자동 활성화됨.
+공용 로직은 `_emit.sh`(두 훅이 source). 출력 디렉터리는 `${DEVDOGAM_EVENTS_DIR:-<hooks 폴더>/../events}` 이며, 한 줄 형식은
+`{"id","timestamp","type","agentName","taskId","agentId"?}` (`agent_id` 가 없으면 `agentId` 키는 생략). 쓰기에 실패해도 종료 코드는 0 이고
+`events/hook-errors.log` 에 `append failed (<code>) type=… agent=…` 가 남는다.
+
+**등록 상태**: 등록됨. 사용자 전역 `~/.claude/settings.json` 의 `hooks.SubagentStart` / `hooks.SubagentStop` 에 (`matcher: ".*"`, 두 스크립트의 절대 경로) 들어 있다. 등록 직전 백업은 `~/.claude/settings.json.bak-20261214`.
 
 ## 사전 요건
 
@@ -29,12 +33,12 @@ jq가 없어도 동작함. 기본적으로 `grep`을 사용한 단순 파싱으�
 
 ### 파일 시스템
 
-- `/home/joon/vibe_ws/devDogam/events/` — JSONL 파일 쓰기 권한 필요
+- `<저장소>/events/` (또는 `DEVDOGAM_EVENTS_DIR`) — JSONL 파일 쓰기 권한 필요
 - `${TMPDIR:-/tmp}/` — taskId 세션 파일 쓰기 권한 필요
 
-## 자동 활성화
+## 등록 내용 (현재 적용됨)
 
-`.claude/settings.local.json`에 다음이 등록되면 자동 작동:
+사용자 전역 `~/.claude/settings.json` 의 `SubagentStart`/`SubagentStop` 에 다음이 등록되어 있다(프로젝트 `.claude/settings*.json` 이 아님):
 
 ```json
 {
@@ -45,7 +49,7 @@ jq가 없어도 동작함. 기본적으로 `grep`을 사용한 단순 파싱으�
         "hooks": [
           {
             "type": "command",
-            "command": "/home/joon/vibe_ws/devDogam/hooks/on-subagent-start.sh"
+            "command": "/home/joon/code/ai-tools/devDogam/hooks/on-subagent-start.sh"
           }
         ]
       }
@@ -56,7 +60,7 @@ jq가 없어도 동작함. 기본적으로 `grep`을 사용한 단순 파싱으�
         "hooks": [
           {
             "type": "command",
-            "command": "/home/joon/vibe_ws/devDogam/hooks/on-subagent-stop.sh"
+            "command": "/home/joon/code/ai-tools/devDogam/hooks/on-subagent-stop.sh"
           }
         ]
       }
@@ -72,7 +76,7 @@ jq가 없어도 동작함. 기본적으로 `grep`을 사용한 단순 파싱으�
 스크립트는 `chmod +x`로 실행 가능하게 설정되어 있음:
 
 ```bash
-ls -la /home/joon/vibe_ws/devDogam/hooks/
+ls -la /home/joon/code/ai-tools/devDogam/hooks/
 # -rwxr-xr-x on-subagent-start.sh
 # -rwxr-xr-x on-subagent-stop.sh
 ```
@@ -84,7 +88,7 @@ ls -la /home/joon/vibe_ws/devDogam/hooks/
 Claude Code는 호출 시 JSON 형식 메타데이터를 stdin으로 전달. 훅이 다중 폴백으로 파싱:
 
 ```bash
-# 시도 순서: agent_name → agentName → tool_name → "unknown"
+# 시도 순서: agent_type → agent_name → agentName → tool_name → "unknown"  (agent_id 는 있으면 agentId 로 기록)
 ```
 
 예시 input:
@@ -124,7 +128,7 @@ task-a1b2c3d4
 ### 라이브 모니터링
 
 ```bash
-tail -f /home/joon/vibe_ws/devDogam/events/stream.jsonl
+tail -f /home/joon/code/ai-tools/devDogam/events/stream.jsonl
 ```
 
 실시간으로 기록되는 JSONL 라인을 볼 수 있음.
@@ -134,21 +138,21 @@ tail -f /home/joon/vibe_ws/devDogam/events/stream.jsonl
 훅 실패 시 (조용하지만) 다음에 기록:
 
 ```bash
-cat /home/joon/vibe_ws/devDogam/events/hook-errors.log
+cat /home/joon/code/ai-tools/devDogam/events/hook-errors.log
 ```
 
 ### 수동 테스트
 
 ```bash
 # start 훅 테스트
-echo '{"agent_name":"planner-dojeon"}' | /home/joon/vibe_ws/devDogam/hooks/on-subagent-start.sh
+echo '{"agent_name":"planner-dojeon"}' | /home/joon/code/ai-tools/devDogam/hooks/on-subagent-start.sh
 
 # stream.jsonl 확인
-cat /home/joon/vibe_ws/devDogam/events/stream.jsonl
+cat /home/joon/code/ai-tools/devDogam/events/stream.jsonl
 # {"id":"<uuid>","timestamp":<ms>,"type":"agent_start","agentName":"planner-dojeon","taskId":"task-..."}
 
 # 종료 코드 확인
-echo '{}' | /home/joon/vibe_ws/devDogam/hooks/on-subagent-stop.sh; echo "exit=$?"
+echo '{}' | /home/joon/code/ai-tools/devDogam/hooks/on-subagent-stop.sh; echo "exit=$?"
 # exit=0 (항상 성공)
 ```
 
@@ -176,16 +180,12 @@ v2.4+: Claude Code 공식 문서 `agent_type` 필드 추가 (폴백 최우선). 
 
 ## 비활성화
 
-`.claude/settings.local.json`에서 `hooks` 키 전체 삭제 또는 주석화:
+훅은 사용자 전역 `~/.claude/settings.json` 에 있다(프로젝트 `.claude/settings.local.json` 에는 없다).
+그 파일의 `hooks.SubagentStart` / `hooks.SubagentStop` 에서 `on-subagent-start.sh` / `on-subagent-stop.sh`
+를 가리키는 두 항목만 지운다(다른 훅이 없으면 두 키를 통째로 지워도 된다). 등록 이전 상태로 되돌리려면
+백업 `~/.claude/settings.json.bak-20261214` 를 참고한다(통째로 덮어쓰면 그 뒤에 바꾼 설정도 사라지니 주의).
 
-```json
-{
-  // "hooks": { ... }  // 주석화
-  "permissions": { ... }
-}
-```
-
-그 후 Claude Code 재시작. 훅은 더 이상 작동하지 않음.
+그 뒤 Claude Code 재시작. 훅은 더 이상 작동하지 않음.
 
 ## 더 알아보기
 

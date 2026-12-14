@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { CHARACTERS } from "@/lib/characters";
 import CharacterAvatar from "./CharacterAvatar";
+import { LABEL_PILL_BG } from "@/lib/rig/layout";
 
 interface Props {
   agentName: string;
@@ -39,7 +40,7 @@ export default function DojeCharacter({
       {/* 이름 라벨 */}
       <span
         className="text-xs whitespace-nowrap"
-        style={{ color: "#F4ECD8", fontFamily: "var(--font-serif)" }}
+        style={{ color: "var(--color-ink)", fontFamily: "var(--font-serif)", backgroundColor: LABEL_PILL_BG, padding: "0 4px", borderRadius: 4 }}
       >
         {character.displayName}
       </span>

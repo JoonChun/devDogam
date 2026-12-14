@@ -1,0 +1,138 @@
+{
+  "name": "planner-dojeon",
+  "facing": "right",
+  "canvas": {
+    "w": 256,
+    "h": 256
+  },
+  "display": {
+    "w": 128,
+    "h": 128
+  },
+  "pivots": {
+    "armBack": [
+      156.21,
+      171.17
+    ],
+    "armFront": [
+      106.29,
+      176.04
+    ],
+    "body": [
+      132.63,
+      242.17
+    ],
+    "head": [
+      134.01,
+      166.21
+    ],
+    "prop": [
+      147.48,
+      207.33
+    ]
+  },
+  "parts": [
+    {
+      "id": "arm_back",
+      "src": "/characters/planner-dojeon/parts/arm_back.webp",
+      "z": 5,
+      "group": "armBack"
+    },
+    {
+      "id": "body",
+      "src": "/characters/planner-dojeon/parts/body.webp",
+      "z": 10,
+      "group": "body"
+    },
+    {
+      "id": "belt",
+      "src": "/characters/planner-dojeon/parts/belt.webp",
+      "z": 12,
+      "group": "body"
+    },
+    {
+      "id": "arm_back_cuff",
+      "src": "/characters/planner-dojeon/parts/arm_back_cuff.webp",
+      "z": 15,
+      "group": "armBack"
+    },
+    {
+      "id": "head",
+      "src": "/characters/planner-dojeon/parts/head.webp",
+      "z": 20,
+      "group": "head"
+    },
+    {
+      "id": "blush",
+      "src": "/characters/planner-dojeon/parts/blush.webp",
+      "z": 21,
+      "group": "head"
+    },
+    {
+      "id": "eyes_open",
+      "src": "/characters/planner-dojeon/parts/eyes_open.webp",
+      "z": 22,
+      "group": "head",
+      "role": "eyes-open"
+    },
+    {
+      "id": "eyes_closed",
+      "src": "/characters/planner-dojeon/parts/eyes_closed.webp",
+      "z": 23,
+      "group": "head",
+      "role": "eyes-closed"
+    },
+    {
+      "id": "eyes_happy",
+      "src": "/characters/planner-dojeon/parts/eyes_happy.webp",
+      "z": 24,
+      "group": "head",
+      "role": "eyes-happy"
+    },
+    {
+      "id": "brows",
+      "src": "/characters/planner-dojeon/parts/brows.webp",
+      "z": 25,
+      "group": "head"
+    },
+    {
+      "id": "mouth",
+      "src": "/characters/planner-dojeon/parts/mouth.webp",
+      "z": 26,
+      "group": "head",
+      "role": "mouth"
+    },
+    {
+      "id": "mouth_open",
+      "src": "/characters/planner-dojeon/parts/mouth_open.webp",
+      "z": 27,
+      "group": "head",
+      "role": "mouth-open"
+    },
+    {
+      "id": "hat",
+      "src": "/characters/planner-dojeon/parts/hat.webp",
+      "z": 30,
+      "group": "head"
+    },
+    {
+      "id": "arm_front",
+      "src": "/characters/planner-dojeon/parts/arm_front.webp",
+      "z": 40,
+      "group": "armFront"
+    },
+    {
+      "id": "scroll",
+      "src": "/characters/planner-dojeon/parts/scroll.webp",
+      "z": 45,
+      "group": "prop"
+    }
+  ],
+  "bow": {
+    "src": "/characters/planner-dojeon/bow.webp",
+    "frames": 12,
+    "frameW": 256,
+    "frameH": 256,
+    "idleHash": "sha256:cabb8c88265f8547ae2333b314a8338d37bced0389dc0d49c6186cf6ff06614d"
+  }
+}

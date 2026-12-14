@@ -15,6 +15,7 @@ export interface AgentEvent {
   agentName: string;                 // "planner-dojeon" 등
   parentAgent?: string;              // 위임 시 매니저 이름
   taskId: string;                    // 한 작업 단위 묶음
+  agentId?: string;                  // 훅 agent_id (Task 4)
   message?: string;                  // 짧은 발화 요약 (말풍선용)
   metadata?: Record<string, unknown>;
 }

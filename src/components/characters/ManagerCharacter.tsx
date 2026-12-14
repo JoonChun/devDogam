@@ -1,97 +1,67 @@
 import React from "react";
-import { AnimatePresence, motion, type Variants } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotionConfig, type TargetAndTransition } from "framer-motion";
 import { CHARACTERS } from "@/lib/characters";
-import CharacterAvatar from "./CharacterAvatar";
+import { DISPLAY_BOX, REPORT_MS, CARPET_IN_MS, CARPET_OUT_MS } from "@/lib/rig/constants";
+import { LABEL_H, LABEL_PILL_BG, REPORT_BUBBLE, carpetTarget, dojeCluster, reportBubbleRect, type Slot } from "@/lib/rig/layout";
+import type { ManagerState } from "@/lib/rig/types";
+import RiggedCharacter from "./RiggedCharacter";
 import DojeCharacter from "./DojeCharacter";
 import ChatBubble from "@/components/chat/ChatBubble";
+import styles from "./ManagerCharacter.module.css";
 
 interface Props {
-  agentName: string;
-  isActive?: boolean;
-  visibleDojes?: string[];
-  side?: "left" | "right";
+  slot: Slot;
+  state: ManagerState;
+  /** 자기 진행 수 + 휘하 도제 진행 수 */
+  busy: number;
+  /** 진행 중인 휘하 도제(월드에서 파생) */
+  dojes: string[];
   message?: string;
-  style?: React.CSSProperties;
-  /** true 시 절 모션 1회 발동 (자기 자리 → 카펫 → 계단 앞 절 → 복귀, ~2.4s) */
-  bowing?: boolean;
+  /** 캐릭터 층 설계 크기(px, layout.stageOf) — 카펫 이동량·도제·말풍선 배치용 */
+  section: { w: number; h: number };
 }
 
-/** 부채꼴 X 오프셋 계산 — n명 균등 배치 */
-function getDojeOffsets(count: number): number[] {
-  if (count === 0) return [];
-  if (count === 1) return [0];
-  if (count === 2) return [-36, 36];
-  if (count === 3) return [-48, 0, 48];
-  // n >= 4: 균등
-  const span = 96;
-  const step = span / (count - 1);
-  return Array.from({ length: count }, (_, i) => -span / 2 + step * i);
+const box = DISPLAY_BOX;
+/** 접지 타원 크기 */
+const ELLIPSE_W = 0.7 * box.w;
+const ELLIPSE_H = 0.16 * box.w;
+/** 카펫 도착·출발 시각 비율 (2.4s 타임라인) */
+const T_ARRIVE = CARPET_IN_MS / REPORT_MS;
+const T_LEAVE = (REPORT_MS - CARPET_OUT_MS) / REPORT_MS;
+
+/** 바깥 motion.div 는 카펫 이동(x/y)만 맡는다. 몸 동작은 RiggedCharacter 의 CSS 몫 */
+function moveTarget(state: ManagerState, dx: number, dy: number): TargetAndTransition {
+  if (state.body === "report" && state.animate) {
+    return {
+      x: [0, dx, dx, 0],
+      y: [0, dy, dy, 0],
+      transition: { duration: REPORT_MS / 1000, times: [0, T_ARRIVE, T_LEAVE, 1], ease: "easeInOut" },
+    };
+  }
+  return { x: 0, y: 0 };
 }
 
-/**
- * 매니저별 카펫 이동 동선 오프셋 계산.
- * side="left"  → 오른쪽 (화면 중앙) 이동 : +vw
- * side="right" → 왼쪽  (화면 중앙) 이동 : -vw
- *
- * 4단계 keyframe times (누적 비율, 총 2.4s):
- *   0ms   → 0.000  : 자기 자리 (idle)
- *   300ms → 0.125  : 카펫 입구 (두 발짝 — x만 이동)
- *   800ms → 0.333  : 계단 앞 (카펫 따라 ↑ — y 이동 완료)
- *   1600ms → 0.667 : 절 최심 (scaleY 0.92, rotate 5°)
- *   1800ms → 0.750 : 절 복귀 (scaleY 1, rotate 0)
- *   2500ms → 1.000 : 자기 자리 복귀
- *
- * NOTE: 임금 박스 spec — 총 2.4s. 300+500+400+200+700 = 2100ms → spec 맞춰 2.1s 사용.
- */
-function getBowVariants(side?: "left" | "right"): Variants {
-  // 카펫 입구 x 이동량 (두 발짝) — left 매니저는 오른쪽, right는 왼쪽
-  const stepX = side === "right" ? "-80px" : "80px";
-  // 카펫 중앙 (계단 앞) x 이동량
-  const carpetX = side === "right" ? "-160px" : "160px";
-  // 계단 앞 y 이동량 (위로 — 카펫 따라 ↑)
-  const carpetY = "-40px";
-
-  return {
-    idle: { x: 0, y: 0, scaleY: 1, rotate: 0 },
-    bow: {
-      x: [0, stepX, carpetX, carpetX, carpetX, 0],
-      y: [0, "0px", carpetY, carpetY, carpetY, "0px"],
-      scaleY: [1, 1, 1, 0.92, 1, 1],
-      rotate: [0, 0, 0, 5, 0, 0],
-      transition: {
-        duration: 2.1,
-        // 누적 ms: 0 / 300 / 800 / 1200 / 1400 / 2100
-        times: [0, 0.143, 0.381, 0.571, 0.667, 1],
-        ease: "easeInOut",
-      },
-    },
-  };
-}
-
-export default function ManagerCharacter({
-  agentName,
-  isActive = false,
-  visibleDojes = [],
-  side,
-  message,
-  style,
-  bowing = false,
-}: Props) {
-  const character = CHARACTERS[agentName];
+export default function ManagerCharacter({ slot, state, busy, dojes, message, section }: Props) {
+  // reduced motion 이면 framer 가 카펫 이동을 건너뛰어 제자리에서 국궁(정지 파츠)한다.
+  // 그때 국궁 말풍선(카펫 자리 기준 좌표)은 섹션 밖으로 나가므로 제자리 말풍선으로 보인다.
+  const reducedMotion = useReducedMotionConfig() === true;
+  const character = CHARACTERS[slot.name];
   if (!character || !character.manager) return null;
 
-  const offsets = getDojeOffsets(visibleDojes.length);
-  const bowVariants = getBowVariants(side);
+  const { side } = slot;
+  const report = state.body === "report";
+  const onCarpet = report && !reducedMotion;
+  const { dx, dy } = carpetTarget(slot, box, section);
+  const cluster = dojeCluster(slot, dojes.length, box);
+  const bubble = reportBubbleRect(slot, box, section);
+  // report 는 매번 since 가 바뀐다 → 안쪽 이동 div·RiggedCharacter·국궁 말풍선만 다시 마운트해
+  // CSS·framer 타임라인을 처음부터 재생한다. 도제 클러스터·평소 말풍선은 그대로 둔다.
+  const replayKey = report ? `report-${state.since}` : "rest";
 
   return (
-    <motion.div
-      className="relative flex flex-col items-center"
-      style={{ zIndex: 10, paddingBottom: visibleDojes.length > 0 ? "36px" : "0", ...style }}
-      animate={bowing ? "bow" : "idle"}
-      variants={bowVariants}
-    >
-      {/* 말풍선 — 머리 위 absolute */}
-      {message && (
+    <div className="relative" style={{ width: box.w, height: box.h }}>
+      {/* 평소 말풍선 — 머리 위 absolute(제자리) */}
+      {message && !onCarpet && (
         <div
           style={{
             position: "absolute",
@@ -102,54 +72,122 @@ export default function ManagerCharacter({
             maxWidth: "140px",
           }}
         >
-          <ChatBubble
-            agentName={agentName}
-            message={message}
-            side={side === "right" ? "right" : "left"}
-          />
+          <ChatBubble agentName={slot.name} message={message} side={side === "right" ? "right" : "left"} />
         </div>
       )}
 
-      {/* 아바타 + ring */}
-      <div
-        className="rounded-full"
-        style={{
-          boxShadow: isActive ? `0 0 0 4px ${character.hex}` : "none",
-          transition: "box-shadow 5s ease-out",
-        }}
-        aria-label={`${character.displayName} ${isActive ? "활성" : "대기"}`}
+      {/* 카펫 이동(x/y)만 맡는 안쪽 div. 몸 동작은 RiggedCharacter 의 CSS 몫 */}
+      <motion.div
+        key={replayKey}
+        style={{ position: "absolute", inset: 0, zIndex: 10 }}
+        initial={{ x: 0, y: 0 }}
+        animate={moveTarget(state, dx, dy)}
       >
-        <CharacterAvatar agentName={agentName} size="manager" />
-      </div>
+        {/* 국궁 말풍선 — 임금 열 반대쪽(단상 막대 밖). 멈춤 구간(+1100~1500ms)에만 보인다 */}
+        {message && onCarpet && (
+          <div
+            className={styles.bubble}
+            data-phase="report"
+            data-animate={state.animate}
+            style={{
+              position: "absolute",
+              // reportBubbleRect: 임금 열 반대쪽, 박스·단상 막대를 비키고 뒷줄 머리보다 위
+              top: bubble.y0 + box.h,
+              ...(side === "left" ? { right: box.w / 2 - bubble.x1 } : { left: bubble.x0 + box.w / 2 }),
+              width: "max-content",
+              maxWidth: REPORT_BUBBLE.w,
+              zIndex: 30,
+            }}
+          >
+            <ChatBubble agentName={slot.name} message={message} side={side === "left" ? "right" : "left"} />
+          </div>
+        )}
 
-      {/* 이름 라벨 */}
-      <span
-        className="text-sm mt-1 whitespace-nowrap"
-        style={{ color: "#F4ECD8", fontFamily: "var(--font-serif)" }}
-      >
-        {character.emoji} {character.displayName}
-      </span>
+        {/* 캐릭터 박스 128×128 + 발밑 접지 타원 2개 */}
+        <div
+          className="relative"
+          style={{ width: box.w, height: box.h }}
+          aria-label={`${character.displayName} ${busy > 0 ? "활성" : "대기"}`}
+        >
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              left: "50%",
+              bottom: -ELLIPSE_H / 2,
+              width: ELLIPSE_W,
+              height: ELLIPSE_H,
+              transform: "translateX(-50%)",
+              borderRadius: "50%",
+              backgroundColor: "#1d1611",
+              opacity: 0.12,
+              zIndex: 0,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            data-testid="busy-ellipse"
+            style={{
+              position: "absolute",
+              left: "50%",
+              bottom: -ELLIPSE_H / 2,
+              width: ELLIPSE_W,
+              height: ELLIPSE_H,
+              transform: "translateX(-50%)",
+              borderRadius: "50%",
+              backgroundColor: character.hex,
+              opacity: busy > 0 ? 0.35 : 0,
+              transition: "opacity .6s",
+              zIndex: 1,
+            }}
+          />
+          <div style={{ position: "relative", zIndex: 2 }}>
+            <RiggedCharacter key={replayKey} name={slot.name} state={state} />
+          </div>
+        </div>
 
-      {/* 품계석 — v2.1-C: 회색 직사각이 흙 자국처럼 보여 제거 */}
+        {/* 이름 라벨 — 박스 아래 absolute(래퍼 높이 = 박스 128px) */}
+        <span
+          className="text-sm whitespace-nowrap"
+          style={{
+            position: "absolute",
+            top: "100%",
+            left: "50%",
+            transform: "translateX(-50%)",
+            height: LABEL_H,
+            lineHeight: `${LABEL_H}px`,
+            padding: "0 6px",
+            borderRadius: 6,
+            // 반투명 한지 알약 — 붉은 카펫(국궁 중)·벽 어디서나 먹 글씨 대비 ≥ 4.5 (layout.test)
+            backgroundColor: LABEL_PILL_BG,
+            color: "var(--color-ink)",
+            fontFamily: "var(--font-serif)",
+          }}
+        >
+          {character.emoji} {character.displayName}
+        </span>
+      </motion.div>
 
-      {/* 도제 발밑 클러스터 — AnimatePresence로 감싸 등장·퇴장 motion 작동 */}
+      {/* 도제 클러스터 — 제자리에 남는다. 뒷줄은 라벨 아래 한 줄, 앞줄은 박스 옆 열(dojeCluster) */}
       <AnimatePresence>
-        {visibleDojes.map((dojeKey, idx) => (
-          <motion.div
+        {dojes.map((dojeKey, idx) => (
+          <div
             key={dojeKey}
             className="absolute"
             style={{
-              bottom: "-20px",
-              left: "50%",
-              transform: `translateX(calc(-50% + ${offsets[idx]}px))`,
+              top: `calc(100% + ${cluster[idx].top}px)`,
+              left: `calc(50% + ${cluster[idx].cx}px)`,
+              transform: "translateX(-50%)",
+              // 박스(128) 밖으로 나가는 absolute 라 폭을 내용에 맞춘다(안 그러면 img max-width 로 줄어든다)
+              width: "max-content",
               zIndex: 5,
             }}
             aria-label={`${CHARACTERS[dojeKey]?.displayName ?? dojeKey} 도제`}
           >
             <DojeCharacter agentName={dojeKey} side={side} />
-          </motion.div>
+          </div>
         ))}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

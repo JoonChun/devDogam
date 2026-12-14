@@ -1,0 +1,25 @@
+/* 도제·임금 아바타의 대기 흔들기 — CSS 루프(합성기 스레드).
+ * 예전에는 framer-motion `repeat: Infinity` 였는데, JS rAF 루프가 매 프레임 메인 프레임을 강제해
+ * 매니저의 CSS 루프까지 메인 스레드 스타일 갱신·레이어화를 끌고 왔다(Task 19 성능 측정).
+ * framer-motion 은 1회성 이동(카펫·등장/퇴장)에만 쓴다.
+ */
+.bob {
+  display: inline-block;
+  animation: avatar-bob 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bob {
+    animation: none;
+  }
+}
+
+@keyframes avatar-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}

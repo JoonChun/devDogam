@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>스파이크 비교 — 정도전 6파츠</title>
+<style>
+  body { margin: 16px; font: 13px/1.4 system-ui, sans-serif; background: #f7f3ea; color: #2a1f17; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  table { border-collapse: collapse; }
+  th { font-weight: 600; padding: 4px 10px; text-align: left; vertical-align: middle; }
+  td { padding: 6px 10px; }
+  /* 표시 박스 128×128 CSS px. 파츠 캔버스는 256² 이므로 0.5배로 그린다. */
+  .box { position: relative; width: 128px; height: 128px; overflow: hidden; }
+  .bg-a { background: #efe4c8; }
+  .bg-b { background: #4A2C2A; }
+  /* ① card_b: 캐릭터 높이(사모 꼭대기 y56 ~ 옷 밑단 y238 = 182)를 ③ 의 H(103px)에 맞춤. s = 103/182 */
+  .card { position: absolute; width: 181.1px; height: 158.5px; left: 13.4px; top: -19.2px; }
+  .pix { position: absolute; inset: 0; width: 128px; height: 128px; image-rendering: pixelated; }
+  /* ③ 파츠 스택: 모든 레이어가 같은 캔버스·원점 → 같은 박스에 겹친다 */
+  .L { position: absolute; left: 0; top: 0; width: 128px; height: 128px; }
+  .breathe { animation: breathe 3.5s ease-in-out infinite; }
+  .arm { transform-origin: 56.31px 76.335px; animation: arm 3s ease-in-out infinite alternate; }   /* pivots.json arm ÷ 2 */
+  .head { transform-origin: 68.405px 71.205px; }                                                  /* pivots.json head ÷ 2 */
+  .rig.lift .head { animation: lift 1.2s ease-in-out 1; }
+  .eo { animation: blink-open 4.3s infinite; }
+  .ec { animation: blink-closed 4.3s infinite; }
+  @keyframes breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.25px); } }
+  @keyframes arm { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+  /* 고개 들기 1회: 오른쪽을 보는 인물이 턱을 드는 방향 = 반시계(음수), 품위 상한 ±4° */
+  @keyframes lift { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-4deg); } }
+  /* 깜빡임: 감긴 구간 = 주기의 2.5% (4.3s → 108ms). step-end 로 값이 키프레임 사이에서 유지된다 */
+  @keyframes blink-open { 0% { opacity: 1; animation-timing-function: step-end; } 97.5% { opacity: 0; animation-timing-function: step-end; } 100% { opacity: 0; } }
+  @keyframes blink-closed { 0% { opacity: 0; animation-timing-function: step-end; } 97.5% { opacity: 1; animation-timing-function: step-end; } 100% { opacity: 1; } }
+  #perf { display: none; gap: 12px; }
+  .perf #main { display: none; }
+  .perf #perf { display: flex; }
+  .note { color: #6b5a48; margin: 8px 0 0; max-width: 640px; }
+</style>
+</head>
+<body>
+<div id="main">
+  <h1>스파이크 비교 — 표시 128px</h1>
+  <button id="lift" type="button">고개 들기 1회</button>
+  <table>
+    <tr><th></th><th>① card_b (승인 시안)</th><th>② 현재 SVG</th><th>③ 스파이크 파츠 스택</th></tr>
+    <tr>
+      <th>(a) 한지 벽<br>#efe4c8</th>
+      <td><div class="box bg-a"><img class="card" src="out/ref/card_b.svg" alt="card_b"></div></td>
+      <td><div class="box bg-a"><img class="pix" src="out/ref/planner-dojeon.svg" alt="현재 SVG"></div></td>
+      <td><div class="box bg-a" data-rig="plain"></div></td>
+    </tr>
+    <tr>
+      <th>(b) 지금 후벽<br>#4A2C2A + 후광</th>
+      <td><div class="box bg-b"><img class="card" src="out/ref/card_b.svg" alt="card_b"></div></td>
+      <td><div class="box bg-b"><img class="pix" src="out/ref/planner-dojeon.svg" alt="현재 SVG"></div></td>
+      <td><div class="box bg-b" data-rig="halo"></div></td>
+    </tr>
+  </table>
+  <p class="note">③ 은 CSS 만으로 움직인다: 숨쉬기 1.25px/3.5s, 깜빡임 4.3s(2.5%), 팔 ±8° 왕복, 고개 들기는 버튼.
+    ① 은 시안 SVG 자체 배경(한지·병풍)이 함께 보인다. <code>?perf=1</code> 이면 ③ 만 4개(매니저 4명 가정).</p>
+</div>
+<div id="perf">
+  <div class="box bg-b" data-rig="halo"></div><div class="box bg-b" data-rig="halo"></div>
+  <div class="box bg-b" data-rig="halo"></div><div class="box bg-b" data-rig="halo"></div>
+</div>
+<script>
+  // 마크업만 한 번 만든다. 상시 동작은 전부 CSS @keyframes(rAF·타이머 없음).
+  if (new URLSearchParams(location.search).get("perf") === "1") document.documentElement.classList.add("perf");
+  const img = (dir, n, cls = "L") => `<img class="${cls}" src="out/${dir}/${n}.png" alt="">`;
+  const layers = (dir, head) => [
+    img(dir, "body"),
+    `<div class="L breathe"><div class="L arm">${img(dir, "arm")}</div></div>`,
+    `<div class="L breathe"><div class="L head">${head}</div></div>`,
+  ].join("");
+  // 후광은 모든 파츠 아래에 두되, 각자 자기 파츠와 같은 transform 을 받는다.
+  const halo = layers("halo", img("halo", "head") + img("halo", "hat"));
+  const parts = layers("parts", img("parts", "head") + img("parts", "eyes_open", "L eo") +
+    img("parts", "eyes_closed", "L ec") + img("parts", "mouth") + img("parts", "hat"));
+  for (const box of document.querySelectorAll("[data-rig]")) {
+    box.innerHTML = `<div class="L rig">${box.dataset.rig === "halo" ? halo : ""}${parts}</div>`;
+  }
+  document.getElementById("lift").addEventListener("click", () => {
+    for (const rig of document.querySelectorAll(".rig")) {
+      rig.classList.remove("lift");
+      void rig.offsetWidth; // 같은 애니메이션을 처음부터 다시 시작
+      rig.classList.add("lift");
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+{
+  "name": "reviewer-sunsin",
+  "facing": "left",
+  "canvas": {
+    "w": 256,
+    "h": 256
+  },
+  "display": {
+    "w": 128,
+    "h": 128
+  },
+  "pivots": {
+    "armBack": [
+      99.77,
+      175.01
+    ],
+    "armFront": [
+      146.98,
+      179.61
+    ],
+    "body": [
+      122.07,
+      242.16
+    ],
+    "head": [
+      120.77,
+      170.32
+    ],
+    "prop": [
+      112.37,
+      208.03
+    ]
+  },
+  "parts": [
+    {
+      "id": "arm_back",
+      "src": "/characters/reviewer-sunsin/parts/arm_back.webp",
+      "z": 5,
+      "group": "armBack"
+    },
+    {
+      "id": "body",
+      "src": "/characters/reviewer-sunsin/parts/body.webp",
+      "z": 10,
+      "group": "body"
+    },
+    {
+      "id": "hem",
+      "src": "/characters/reviewer-sunsin/parts/hem.webp",
+      "z": 11,
+      "group": "body"
+    },
+    {
+      "id": "belt",
+      "src": "/characters/reviewer-sunsin/parts/belt.webp",
+      "z": 12,
+      "group": "body"
+    },
+    {
+      "id": "sword_back",
+      "src": "/characters/reviewer-sunsin/parts/sword_back.webp",
+      "z": 13,
+      "group": "body"
+    },
+    {
+      "id": "arm_back_cuff",
+      "src": "/characters/reviewer-sunsin/parts/arm_back_cuff.webp",
+      "z": 15,
+      "group": "armBack"
+    },
+    {
+      "id": "hat_back",
+      "src": "/characters/reviewer-sunsin/parts/hat_back.webp",
+      "z": 18,
+      "group": "head"
+    },
+    {
+      "id": "head",
+      "src": "/characters/reviewer-sunsin/parts/head.webp",
+      "z": 20,
+      "group": "head"
+    },
+    {
+      "id": "eyes_open",
+      "src": "/characters/reviewer-sunsin/parts/eyes_open.webp",
+      "z": 22,
+      "group": "head",
+      "role": "eyes-open"
+    },
+    {
+      "id": "eyes_closed",
+      "src": "/characters/reviewer-sunsin/parts/eyes_closed.webp",
+      "z": 23,
+      "group": "head",
+      "role": "eyes-closed"
+    },
+    {
+      "id": "eyes_happy",
+      "src": "/characters/reviewer-sunsin/parts/eyes_happy.webp",
+      "z": 24,
+      "group": "head",
+      "role": "eyes-happy"
+    },
+    {
+      "id": "brows",
+      "src": "/characters/reviewer-sunsin/parts/brows.webp",
+      "z": 25,
+      "group": "head"
+    },
+    {
+      "id": "mouth",
+      "src": "/characters/reviewer-sunsin/parts/mouth.webp",
+      "z": 26,
+      "group": "head",
+      "role": "mouth"
+    },
+    {
+      "id": "mouth_open",
+      "src": "/characters/reviewer-sunsin/parts/mouth_open.webp",
+      "z": 27,
+      "group": "head",
+      "role": "mouth-open"
+    },
+    {
+      "id": "hat",
+      "src": "/characters/reviewer-sunsin/parts/hat.webp",
+      "z": 30,
+      "group": "head"
+    },
+    {
+      "id": "arm_front",
+      "src": "/characters/reviewer-sunsin/parts/arm_front.webp",
+      "z": 40,
+      "group": "armFront"
+    },
+    {
+      "id": "sword_front",
+      "src": "/characters/reviewer-sunsin/parts/sword_front.webp",
+      "z": 42,
+      "group": "body"
+    },
+    {
+      "id": "reject_scroll",
+      "src": "/characters/reviewer-sunsin/parts/reject_scroll.webp",
+      "z": 50,
+      "group": "prop",
+      "role": "scroll"
+    },
+    {
+      "id": "seal_mark",
+      "src": "/characters/reviewer-sunsin/parts/seal_mark.webp",
+      "z": 52,
+      "group": "prop",
+      "role": "seal-mark"
+    },
+    {
+      "id": "seal",
+      "src": "/characters/reviewer-sunsin/parts/seal.webp",
+      "z": 55,
+      "group": "armFront",
+      "role": "seal"
+    }
+  ],
+  "bow": {
+    "src": "/characters/reviewer-sunsin/bow.webp",
+    "frames": 12,
+    "frameW": 256,
+    "frameH": 256,
+    "idleHash": "sha256:3b546c6391a21a7990ecae3bac08d6f06e2e58de9e22725c7f6e24d063b0f440"
+  }
+}

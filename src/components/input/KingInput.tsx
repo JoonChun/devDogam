@@ -2,6 +2,17 @@
 
 import { useState } from "react";
 import { useEventStore } from "@/stores/eventStore";
+import { useWorldStore } from "@/stores/worldStore";
+
+/** 개발 모드에서만 보이는 모의 버튼 — 훅이 아직 보내지 않는 task_end·반려를 월드에 직접 넣는다 */
+const SHOW_MOCK = process.env.NODE_ENV !== "production";
+
+const mockButtonStyle = {
+  backgroundColor: "var(--bg-hanji)",
+  borderColor: "var(--bg-hanji-shadow)",
+  color: "var(--color-ink)",
+  fontFamily: "var(--font-serif)",
+} as const;
 
 export default function KingInput() {
   const [value, setValue] = useState("");
@@ -60,6 +71,29 @@ export default function KingInput() {
           fontFamily: "var(--font-serif)",
         }}
       />
+
+      {SHOW_MOCK && (
+        <>
+          <button
+            type="button"
+            className="h-9 px-3 rounded-lg border text-xs shrink-0"
+            style={mockButtonStyle}
+            onClick={() => useWorldStore.getState().dispatch({ kind: "mock", action: "done", now: Date.now() })}
+          >
+            완료(모의)
+          </button>
+          <button
+            type="button"
+            className="h-9 px-3 rounded-lg border text-xs shrink-0"
+            style={mockButtonStyle}
+            onClick={() =>
+              useWorldStore.getState().dispatch({ kind: "mock", action: "reject", name: "reviewer-sunsin", now: Date.now() })
+            }
+          >
+            반려(모의)
+          </button>
+        </>
+      )}
     </div>
   );
 }

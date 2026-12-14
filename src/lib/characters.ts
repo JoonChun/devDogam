@@ -179,3 +179,21 @@ export const CHARACTER_KEYS = Object.keys(CHARACTERS); // 16개
 export function getCharacterIndex(agentName: string): number {
   return CHARACTER_KEYS.indexOf(agentName);
 }
+
+// Claude Code 기본 서브에이전트 → 어전 캐릭터
+// 모델이 스스로 띄운 에이전트(Plan·Explore 등)도 어전에 등장시키기 위한 별칭
+export const AGENT_ALIASES: Record<string, string> = {
+  "Plan": "planner-dojeon",
+  "Explore": "research-jeja",
+  "general-purpose": "implementer-yeongsil",
+  "claude": "implementer-yeongsil",
+  "fork": "implementer-yeongsil",
+  "claude-code-guide": "research-jeja",
+  "statusline-setup": "infra-tomok",
+  // Workflow 도구의 작업자 — 실제 일을 하므로 구현 쪽
+  "workflow-subagent": "implementer-yeongsil",
+};
+
+export function resolveAgentName(agentName: string): string {
+  return AGENT_ALIASES[agentName] ?? agentName;
+}
